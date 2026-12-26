@@ -1,0 +1,124 @@
+import { Channel, invoke } from '@tauri-apps/api/core'
+
+export type Lang = 'tr' | 'en'
+export type Provider = 'anthropic' | 'openai_compat'
+export type Ability = 'str' | 'dex' | 'con' | 'int' | 'wis' | 'cha'
+export type RollMode = 'normal' | 'advantage' | 'disadvantage'
+export type Life = 'awake' | 'stable' | 'dead' | { dying: { successes: number; failures: number } }
+
+export interface Settings {
+  provider: Provider
+  base_url: string
+  model: string
+  lang: Lang
+}
+export interface Setup {
+  settings: Settings | null
+  hasKey: boolean
+}
+export interface AdventureInfo {
+  id: number
+  title: string
+  character: string
+  turns: number
+  updated_at: number
+}
+export interface Character {
+  name: string
+  species: string
+  class: string
+  level: number
+  abilities: Record<Ability, number>
+  skills: string[]
+  hp: number
+  max_hp: number
+  ac: number
+  life: Life
+  items: { kind: string; count: number }[]
+}
+export interface Spot {
+  x: number
+  y: number
+}
+export interface Cell {
+  ground: string
+  object: string | null
+}
+export interface MapView {
+  name: string
+  width: number
+  height: number
+  /** Row by row; null where the player has not looked yet. */
+  cells: (Cell | null)[]
+  player: Spot
+  people: (Spot & { name: string; alive: boolean })[]
+  reach: Spot[]
+}
+export interface PlayerView {
+  character: Character
+  scene: { title: string; description: string }
+  npcs: { name: string; place: string; attitude: string; note: string; alive: boolean }[]
+  revealed: string[]
+  map: MapView | null
+  usage: { input_tokens: number; output_tokens: number }
+}
+export type CheckEvent = {
+  type: 'check'
+  reason: string
+  request: { ability: Ability; skill: string | null; dc: number; mode: RollMode }
+  result: { rolls: number[]; kept: number; modifier: number; total: number; dc: number; success: boolean }
+}
+export type GameEvent =
+  | CheckEvent
+  | { type: 'damage' | 'heal'; reason: string; rolls: number[]; total: number }
+  | { type: 'death_save'; roll: number }
+  | { type: 'npc_changed' | 'map_drawn'; name: string }
+  | { type: 'scene_changed'; title: string }
+  | { type: 'secret_revealed'; text: string }
+export interface SavedTurn {
+  no: number
+  player: string
+  narration: string
+  events: GameEvent[]
+}
+export interface OpenAdventure {
+  view: PlayerView
+  turns: SavedTurn[]
+  pendingText: string | null
+}
+export interface PlayedTurn {
+  view: PlayerView
+  turn: SavedTurn
+}
+export type LiveMessage = { kind: 'text'; text: string } | { kind: 'game'; event: GameEvent }
+
+export class ApiError extends Error {
+  constructor(readonly code: string) {
+    super(code)
+  }
+}
+export const codeOf = (e: unknown) => (e instanceof ApiError ? e.code : 'unknown')
+
+async function call<T>(cmd: string, args?: Record<string, unknown>): Promise<T> {
+  try {
+    return await invoke<T>(cmd, args)
+  } catch (e) {
+    const code = (e as { code?: unknown } | null)?.code
+    throw new ApiError(typeof code === 'string' ? code : 'unknown')
+  }
+}
+
+export const getSetup = () => call<Setup>('get_setup')
+export const saveSetup = (settings: Settings, key: string | null) => call<null>('save_setup', { settings, key })
+export const testConnection = (settings: Settings, key: string | null) =>
+  call<'ready' | 'no_tool_support'>('test_connection', { settings, key })
+export const listAdventures = () => call<AdventureInfo[]>('list_adventures')
+export const createAdventure = (title: string, premise: string, characterName: string) =>
+  call<number>('create_adventure', { title, premise, characterName })
+export const openAdventure = (id: number) => call<OpenAdventure>('open_adventure', { id })
+export const moveTo = (id: number, x: number, y: number) => call<PlayerView>('move_to', { id, x, y })
+export function takeTurn(id: number, text: string, onmessage: (m: LiveMessage) => void) {
+  const channel = new Channel<LiveMessage>()
+  channel.onmessage = onmessage
+  return call<PlayedTurn>('take_turn', { id, text, channel })
+}

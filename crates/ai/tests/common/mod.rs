@@ -45,7 +45,8 @@ pub async fn sent_body(s: &MockServer, n: usize) -> Value {
     s.received_requests().await.unwrap()[n].body_json().unwrap()
 }
 
-pub const STATUSES: [(u16, AiError); 9] = [
+pub const STATUSES: [(u16, AiError); 10] = [
+    (402, AiError::NoCredit),
     (400, AiError::BadRequest),
     (401, AiError::InvalidKey),
     (403, AiError::InvalidKey),

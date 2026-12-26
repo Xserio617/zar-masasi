@@ -35,15 +35,15 @@ pub(crate) fn secret(value: &str) -> Result<HeaderValue, AiError> {
     Ok(header)
 }
 
-fn check_status(status: StatusCode) -> Result<(), AiError> {
-    match status.as_u16() {
-        200 => Ok(()),
-        401 | 403 => Err(AiError::InvalidKey),
-        404 => Err(AiError::ModelNotFound),
-        429 => Err(AiError::RateLimited),
-        400..=499 => Err(AiError::BadRequest),
-        500..=599 => Err(AiError::Overloaded),
-        _ => Err(AiError::BadResponse),
+pub(crate) fn status_error(status: u16) -> AiError {
+    match status {
+        401 | 403 => AiError::InvalidKey,
+        402 => AiError::NoCredit,
+        404 => AiError::ModelNotFound,
+        429 => AiError::RateLimited,
+        400..=499 => AiError::BadRequest,
+        500..=599 => AiError::Overloaded,
+        _ => AiError::BadResponse,
     }
 }
 
@@ -53,7 +53,9 @@ pub(crate) async fn read_events(
     response: Response,
     mut handle: impl FnMut(&str) -> Result<ControlFlow<()>, AiError>,
 ) -> Result<(), AiError> {
-    check_status(response.status())?;
+    if response.status() != StatusCode::OK {
+        return Err(status_error(response.status().as_u16()));
+    }
     let mut parser = SseParser::default();
     let mut chunks = response.bytes_stream();
     while let Some(chunk) = chunks.next().await {

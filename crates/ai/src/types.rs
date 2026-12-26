@@ -88,6 +88,8 @@ pub enum AiError {
     InvalidKey,
     #[error("the model or address was not found")]
     ModelNotFound,
+    #[error("the provider account has no credit")]
+    NoCredit,
     #[error("rate limited")]
     RateLimited,
     #[error("the provider is overloaded")]

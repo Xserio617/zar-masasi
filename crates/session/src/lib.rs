@@ -1,0 +1,12 @@
+//! Plays one turn: player text in, narration and a new state out.
+
+mod prompt;
+mod state;
+mod tools;
+mod turn;
+
+#[cfg(test)]
+mod tests;
+
+pub use state::{GameEvent, GameState, Lang, Npc, PastTurn, PlayerView, Scene, Secret};
+pub use turn::{LiveEvent, MAX_INPUT_CHARS, TurnError, TurnOutcome, run_turn};

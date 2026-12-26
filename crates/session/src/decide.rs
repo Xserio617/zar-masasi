@@ -274,7 +274,9 @@ impl<'a> Deciding<'a> {
             self.attempt.clone_from(&input.attempt);
         }
         self.require(needs)?;
-        if held {
+        // What was read before may be read again next to the decision. Models do
+        // that all the time, and the records do not change during a turn.
+        if held || !self.reading.is_subset(&self.read) {
             return Err(
                 "something else in this reply was refused or read; look at those answers first".to_owned()
             );

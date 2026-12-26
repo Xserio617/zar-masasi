@@ -142,7 +142,6 @@ async fn decide(
                 used += 1;
                 deciding.handle(call, held)
             };
-            held |= call.name == "read";
             let (content, is_error) = match step {
                 Step::Done(decision) => return Ok(decision),
                 Step::Answer(text) => (text, false),

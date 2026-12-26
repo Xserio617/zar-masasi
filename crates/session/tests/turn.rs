@@ -544,3 +544,23 @@ async fn the_past_is_shown_in_full() {
     run_turn(&state(), &past, "x", 1, &m, &|_| {}).await.unwrap();
     assert!(results(&m.requests()[1])[0].content.contains("söz verdi"));
 }
+
+#[tokio::test]
+async fn reading_the_same_again_does_not_hold_the_decision_back() {
+    let again = || calls(vec![read("bag"), gold("always"), plain()]);
+    let m = Scripted::new(vec![again(), again(), says("Tamam.")]);
+    let r = turn(&state(), &m).await.unwrap();
+    assert_eq!(has_gold(&r.state), has_gold(&state()) + 5);
+    assert_eq!(m.requests().len(), 3);
+}
+
+#[tokio::test]
+async fn another_look_at_the_past_does_not_hold_the_decision_back() {
+    let look = |query: &str| {
+        let past = ("read", json!({"topic":"past","query":query}));
+        calls(vec![past, resolve(json!({"relies_on_past":true}))])
+    };
+    let m = Scripted::new(vec![look("gemi sözü"), look("anahtar"), says("Tamam.")]);
+    turn(&state(), &m).await.unwrap();
+    assert_eq!(m.requests().len(), 3);
+}

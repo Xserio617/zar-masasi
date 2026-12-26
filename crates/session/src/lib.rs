@@ -1,7 +1,9 @@
 //! Plays one turn: player text in, narration and a new state out.
 
+mod decide;
 mod map;
 mod prompt;
+mod records;
 mod state;
 mod tools;
 mod turn;

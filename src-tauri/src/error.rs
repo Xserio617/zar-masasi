@@ -40,6 +40,7 @@ impl From<TurnError> for AppError {
             TurnError::CharacterDead => "character_dead",
             TurnError::Ai(e) => return e.into(),
             TurnError::ToolLimit => "tool_limit",
+            TurnError::NoDecision => "no_decision",
             TurnError::Truncated => "truncated",
             TurnError::Refused => "refused",
             TurnError::EmptyReply => "empty_reply",

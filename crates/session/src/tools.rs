@@ -1,14 +1,12 @@
 use serde::{Deserialize, de::DeserializeOwned};
 use serde_json::{Value, json};
 use zar_ai::{ToolCall, ToolSpec};
-use zar_rules::{
-    Ability, Character, CheckRequest, Dice, Item, ItemKind, Life, RollMode, Skill, StoryItem, ability_check,
-    damage, heal,
-};
+use zar_rules::{Character, Dice, Item, ItemKind, Life, StoryItem, damage, heal};
 
 use crate::{
     Cell, Fact, FactKind, GameEvent, GameState, Ground, Map, Npc, Object, Person, Scene, Secret, Spot,
     map::{MAX_HEIGHT, MAX_WIDTH},
+    records::condition,
     state::same_name,
 };
 
@@ -47,24 +45,7 @@ pub(crate) fn specs() -> Vec<ToolSpec> {
         }})
     };
     let kinds = ItemKind::ALL.map(ItemKind::name);
-    vec![
-        tool(
-            "ability_check",
-            "Roll a d20 test for the player character. The game rolls and tells you the result. Add the skill \
-             whenever one fits.",
-            json!({
-                "reason": {"type": "string", "description": "What is attempted, short, in the player's language"},
-                "ability": {"type": "string", "enum": ["str", "dex", "con", "int", "wis", "cha"]},
-                "skill": {"type": "string", "enum": ["acrobatics", "animal_handling", "arcana", "athletics",
-                    "deception", "history", "insight", "intimidation", "investigation", "medicine", "nature",
-                    "perception", "performance", "persuasion", "religion", "sleight_of_hand", "stealth",
-                    "survival"]},
-                "dc": {"type": "integer", "minimum": 5, "maximum": 30,
-                    "description": "5 very easy, 10 easy, 15 medium, 20 hard, 25 very hard, 30 nearly impossible"},
-                "mode": {"type": "string", "enum": ["normal", "advantage", "disadvantage"]}
-            }),
-            &["skill"],
-        ),
+    let mut effects = vec![
         tool(
             "damage",
             "Hurt the player character. The game rolls the dice. count times sides may not exceed 10 times the \
@@ -173,7 +154,56 @@ pub(crate) fn specs() -> Vec<ToolSpec> {
             &[],
         ),
         tool("remove_from_map", "Take a person who left off the map.", json!({"name": text()}), &[]),
-    ]
+    ];
+    for t in &mut effects {
+        t.input_schema["properties"]["when"] =
+            json!({"type": "string", "enum": ["always", "success", "failure"]});
+        t.input_schema["required"].as_array_mut().unwrap().push("when".into());
+    }
+    let read = tool(
+        "read",
+        "Look something up before you rely on it or change it. query is the name of the person, or the words to \
+         look for in the past.",
+        json!({"topic": {"type": "string", "enum": ["bag", "character", "map", "person", "past"]}, "query": text()}),
+        &["query"],
+    );
+    let list = || json!({"type": "array", "items": text()});
+    let resolve = tool(
+        "resolve",
+        "End this step. The program rolls the check if there is one, carries out what you queued, and the narrator \
+         tells it.",
+        json!({
+            "attempt": {"type": "string", "description": "What the character tries, as you understood it"},
+            "uses_items": {"type": "boolean",
+                "description": "Whether the player's text involves anything they carry, wear, draw, hand over or pay"},
+            "items": {"type": "array", "items": text(),
+                "description": "The items used, named as in the bag. Empty when there are none"},
+            "people": list(),
+            "check": {
+                "type": "object",
+                "description": "Only when the outcome is uncertain. Add the skill whenever one fits",
+                "properties": {
+                    "reason": {"type": "string", "description": "What is rolled for, short, in the player's language"},
+                    "ability": {"type": "string", "enum": ["str", "dex", "con", "int", "wis", "cha"]},
+                    "skill": {"type": "string", "enum": ["acrobatics", "animal_handling", "arcana", "athletics",
+                        "deception", "history", "insight", "intimidation", "investigation", "medicine", "nature",
+                        "perception", "performance", "persuasion", "religion", "sleight_of_hand", "stealth",
+                        "survival"]},
+                    "dc": {"type": "integer", "minimum": 5, "maximum": 30, "description":
+                        "5 very easy, 10 easy, 15 medium, 20 hard, 25 very hard, 30 nearly impossible"},
+                    "mode": {"type": "string", "enum": ["normal", "advantage", "disadvantage"]},
+                    "success": {"type": "string", "description": "What happens if the roll succeeds"},
+                    "failure": {"type": "string", "description": "What happens if it fails"}
+                },
+                "required": ["reason", "ability", "dc", "mode", "success", "failure"],
+                "additionalProperties": false
+            },
+            "outcome": {"type": "string",
+                "description": "What happens whatever the dice say. Required when there is no check"}
+        }),
+        &["check", "outcome"],
+    );
+    std::iter::once(read).chain(effects).chain([resolve]).collect()
 }
 
 #[derive(Deserialize)]
@@ -257,16 +287,6 @@ fn change_map(
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
-struct CheckInput {
-    reason: String,
-    ability: Ability,
-    skill: Option<Skill>,
-    dc: u8,
-    mode: RollMode,
-}
-
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
 struct DiceInput {
     reason: String,
     count: u32,
@@ -329,11 +349,11 @@ pub(crate) fn item_kind(name: &str) -> Option<ItemKind> {
     ItemKind::ALL.into_iter().find(|k| same_name(k.name(), &name))
 }
 
-fn parse<T: DeserializeOwned>(input: Value) -> Result<T, String> {
+pub(crate) fn parse<T: DeserializeOwned>(input: Value) -> Result<T, String> {
     serde_json::from_value(input).map_err(|e| e.to_string())
 }
 
-fn filled(value: &str, field: &str) -> Result<String, String> {
+pub(crate) fn filled(value: &str, field: &str) -> Result<String, String> {
     match value.trim() {
         "" => Err(format!("{field} must not be empty")),
         text => Ok(text.to_owned()),
@@ -341,12 +361,7 @@ fn filled(value: &str, field: &str) -> Result<String, String> {
 }
 
 fn health(c: &Character) -> String {
-    let condition = match c.life {
-        Life::Awake => "conscious",
-        Life::Dying { .. } => "unconscious and dying",
-        Life::Stable => "unconscious but stable",
-        Life::Dead => "DEAD",
-    };
+    let condition = condition(c);
     format!("{} is now at {}/{} HP, {condition}.", c.name, c.hp, c.max_hp)
 }
 
@@ -374,15 +389,6 @@ pub(crate) fn apply(
 ) -> Result<(String, Option<GameEvent>), String> {
     let input = call.input.clone()?;
     match call.name.as_str() {
-        "ability_check" => {
-            let CheckInput { reason, ability, skill, dc, mode } = parse(input)?;
-            let request = CheckRequest { ability, skill, dc, mode };
-            let r = ability_check(&state.character, &request, dice).map_err(|e| e.to_string())?;
-            let outcome = if r.success { "SUCCESS" } else { "FAILURE" };
-            let text =
-                format!("{outcome}: rolled {} {:+} = {} against DC {}.", r.kept, r.modifier, r.total, r.dc);
-            Ok((text, Some(GameEvent::Check { reason, request, result: r })))
-        }
         "damage" => {
             let input: DiceInput = parse(input)?;
             let rolls = roll_dice(&state.character, &input, dice)?;

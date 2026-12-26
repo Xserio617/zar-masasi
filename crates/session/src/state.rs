@@ -138,8 +138,11 @@ impl GameState {
 }
 
 /// Ignores case, including the Turkish dotted and dotless i.
+pub(crate) fn fold(text: &str) -> String {
+    text.replace(['ı', 'İ', 'I'], "i").to_lowercase()
+}
+
 pub(crate) fn same_name(a: &str, b: &str) -> bool {
-    let fold = |s: &str| s.replace(['ı', 'İ', 'I'], "i").to_lowercase();
     fold(a) == fold(b)
 }
 

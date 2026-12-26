@@ -81,11 +81,26 @@ fn says(text: &str) -> Result<Reply, AiError> {
     let message = AssistantMessage { text: text.into(), tool_calls: vec![], raw: json!([]) };
     Ok(Reply { message, stop: Stop::End, usage: None })
 }
-fn checks() -> Result<Reply, AiError> {
-    let input = json!({"reason":"x","ability":"wis","dc":10,"mode":"normal"});
-    let call = ToolCall { id: "1".into(), name: "ability_check".into(), input: Ok(input) };
-    let message = AssistantMessage { text: String::new(), tool_calls: vec![call], raw: json!([]) };
+fn uses(tools: Vec<(&str, serde_json::Value)>) -> Result<Reply, AiError> {
+    let tool_calls = tools
+        .into_iter()
+        .enumerate()
+        .map(|(i, (name, input))| ToolCall { id: i.to_string(), name: name.into(), input: Ok(input) })
+        .collect();
+    let message = AssistantMessage { text: String::new(), tool_calls, raw: json!([]) };
     Ok(Reply { message, stop: Stop::ToolUse, usage: None })
+}
+fn decision() -> serde_json::Value {
+    json!({"attempt":"x","uses_items":false,"items":[],"people":[],"outcome":"olur"})
+}
+fn decides() -> Result<Reply, AiError> {
+    uses(vec![("resolve", decision())])
+}
+fn checks() -> Result<Reply, AiError> {
+    let mut input = decision();
+    input["check"] =
+        json!({"reason":"x","ability":"wis","dc":10,"mode":"normal","success":"a","failure":"b"});
+    uses(vec![("resolve", input)])
 }
 fn fake(answers: Vec<Result<Reply, AiError>>) -> Fake {
     Fake { answers: Mutex::new(answers), ..Default::default() }
@@ -177,7 +192,8 @@ fn started() -> (Fixture, i64) {
 #[tokio::test]
 async fn play_commits() {
     let (f, id) = started();
-    let played = f.service.play(id, " Bak ", &fake(vec![says("Sis var.")]), &|_| {}).await.unwrap();
+    let played =
+        f.service.play(id, " Bak ", &fake(vec![decides(), says("Sis var.")]), &|_| {}).await.unwrap();
     assert_eq!((played.turn.no, played.turn.player.as_str()), (1, "Bak"));
     let open = f.service.open(id).unwrap();
     assert_eq!(open.turns, [played.turn]);
@@ -225,7 +241,7 @@ async fn second_play_while_running_is_rejected() {
     let (f, id) = started();
     let service = Arc::new(f.service);
     let model = Arc::new(Fake {
-        answers: Mutex::new(vec![Err(AiError::Network), says("Tamam.")]),
+        answers: Mutex::new(vec![Err(AiError::Network), decides(), says("Tamam.")]),
         gate: Some(Notify::new()),
         ..Default::default()
     });
@@ -236,16 +252,20 @@ async fn second_play_while_running_is_rejected() {
     assert_eq!(*model.asked.lock().unwrap(), 1);
     model.gate.as_ref().unwrap().notify_one();
     assert_eq!(code(first.await.unwrap()), "network");
-    model.gate.as_ref().unwrap().notify_one();
-    service.play(id, "a", &*model, &|_| {}).await.expect("the lock is released after a failure");
+    let gate = async {
+        for _ in 0..2 {
+            model.entered.notified().await;
+            model.gate.as_ref().unwrap().notify_one();
+        }
+    };
+    let (again, ()) = tokio::join!(service.play(id, "a", &*model, &|_| {}), gate);
+    again.expect("the lock is released after a failure");
 }
 
 fn draws_map() -> Result<Reply, AiError> {
     let input = json!({"name": "Avlu", "width": 5, "height": 5, "ground": "grass", "areas": [],
-                       "player": {"x": 0, "y": 0}, "people": []});
-    let call = ToolCall { id: "1".into(), name: "draw_map".into(), input: Ok(input) };
-    let message = AssistantMessage { text: String::new(), tool_calls: vec![call], raw: json!([]) };
-    Ok(Reply { message, stop: Stop::ToolUse, usage: None })
+                       "player": {"x": 0, "y": 0}, "people": [], "when": "always"});
+    uses(vec![("draw_map", input), ("resolve", decision())])
 }
 
 #[tokio::test]
@@ -267,7 +287,7 @@ async fn no_walking_while_a_turn_runs() {
     let (f, id) = started();
     let service = Arc::new(f.service);
     let model = Arc::new(Fake {
-        answers: Mutex::new(vec![says("Tamam.")]),
+        answers: Mutex::new(vec![decides(), says("Tamam.")]),
         gate: Some(Notify::new()),
         ..Default::default()
     });
@@ -275,6 +295,8 @@ async fn no_walking_while_a_turn_runs() {
     let turn = tokio::spawn(async move { s.play(id, "a", &*m, &|_| {}).await });
     model.entered.notified().await;
     assert_eq!(code(service.move_to(id, 1, 1)), "turn_in_progress");
+    model.gate.as_ref().unwrap().notify_one();
+    model.entered.notified().await;
     model.gate.as_ref().unwrap().notify_one();
     turn.await.unwrap().unwrap();
 }

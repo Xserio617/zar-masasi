@@ -1,11 +1,10 @@
 //! Tests of the private pieces: tools and prompt.
 use serde_json::{Value, json};
-use zar_ai::{Item, ToolCall};
+use zar_ai::ToolCall;
 use zar_rules::{Character, Dice, ItemKind, Life};
 
 use crate::{
-    Fact, FactKind, GameEvent, GameState, Lang, PastTurn,
-    prompt::{self, build},
+    Fact, FactKind, GameEvent, GameState, Lang,
     tools::{apply, specs},
 };
 
@@ -23,49 +22,12 @@ fn refused(s: &GameState, name: &str, input: Value) -> String {
     assert_eq!(&after, s);
     e
 }
-fn check(dc: i64) -> Value {
-    json!({"reason":"kapı","ability":"wis","skill":"perception","dc":dc,"mode":"normal"})
-}
 fn npc(name: &str, alive: bool) -> Value {
     json!({"name":name,"place":"Liman","attitude":"dostça","note":"","alive":alive})
 }
 
 #[test]
-fn check_rolls_and_reports() {
-    let mut s = state();
-    let (text, event) = run(&mut s, "ability_check", check(12)).unwrap();
-    let Some(GameEvent::Check { reason, result, .. }) = event else { panic!() };
-    assert_eq!(reason, "kapı");
-    assert_eq!(result.modifier, 3);
-    assert!(text.contains(&result.total.to_string()));
-    assert!(text.contains(if result.success { "SUCCESS" } else { "FAILURE" }));
-}
-
-#[test]
-fn check_without_skill() {
-    let input = json!({"reason":"it","ability":"str","dc":10,"mode":"advantage"});
-    let (_, event) = run(&mut state(), "ability_check", input).unwrap();
-    let Some(GameEvent::Check { result, .. }) = event else { panic!() };
-    assert_eq!(result.rolls.len(), 2);
-}
-
-#[test]
-fn bad_checks_refused() {
-    let s = state();
-    refused(&s, "ability_check", check(4));
-    refused(&s, "ability_check", check(31));
-    refused(&s, "ability_check", check(-1));
-    refused(&s, "ability_check", json!({"reason":"x","ability":"luck","dc":10,"mode":"normal"}));
-    let mut asleep = state();
-    asleep.character.life = Life::Stable;
-    refused(&asleep, "ability_check", check(10));
-}
-
-#[test]
 fn ai_cannot_supply_a_roll() {
-    let mut input = check(12);
-    input["roll"] = 20.into();
-    refused(&state(), "ability_check", input);
     refused(&state(), "damage", json!({"reason":"x","count":1,"sides":4,"total":1}));
 }
 
@@ -165,46 +127,15 @@ fn secrets_are_silent_until_revealed() {
 #[test]
 fn every_tool_has_a_closed_schema() {
     let names: Vec<_> = specs().iter().map(|t| t.name.clone()).collect();
-    let records =
-        ["ability_check", "damage", "heal", "upsert_npc", "set_scene", "record_secret", "reveal_secret"];
+    let records = ["damage", "heal", "upsert_npc", "set_scene", "record_secret", "reveal_secret"];
     let things = ["give_item", "give_story_item", "take_item", "remember", "settle"];
     let map = ["draw_map", "paint_map", "place_on_map", "remove_from_map"];
-    assert_eq!(names, [&records[..], &things, &map].concat());
+    assert_eq!(names, [&["read"][..], &records, &things, &map, &["resolve"]].concat());
     for t in specs() {
         assert_eq!(t.input_schema["additionalProperties"], false, "{}", t.name);
+        let timed = t.input_schema["required"].as_array().unwrap().contains(&json!("when"));
+        assert_eq!(timed, !["read", "resolve"].contains(&t.name.as_str()), "{}", t.name);
     }
-}
-
-#[test]
-fn sends_last_ten_turns() {
-    let history: Vec<PastTurn> =
-        (0..15).map(|i| PastTurn { player: format!("p{i}"), narration: format!("n{i}") }).collect();
-    let r = build(&state(), &history, "şimdi", None);
-    assert_eq!(r.items.len(), 21);
-    assert_eq!(r.items[0], Item::User("p5".into()));
-    assert_eq!(r.items[1], Item::AssistantText("n5".into()));
-    assert_eq!(r.items[20], Item::User("şimdi".into()));
-    assert!(!r.system.contains("şimdi"));
-}
-
-#[test]
-fn prompt_marks_secrets_npcs_and_language() {
-    let mut s = state();
-    run(&mut s, "record_secret", json!({"text":"Kaptan hain"})).unwrap();
-    run(&mut s, "record_secret", json!({"text":"Hazine sahte"})).unwrap();
-    run(&mut s, "reveal_secret", json!({"id":2})).unwrap();
-    run(&mut s, "upsert_npc", npc("Rıza", false)).unwrap();
-    let r = build(&s, &[], "x", Some("NOTE-1"));
-    let secret_part = r.system.split(prompt::SECRETS).nth(1).unwrap();
-    assert!(secret_part.contains("1: Kaptan hain"));
-    assert!(!secret_part.contains("Hazine"));
-    assert!(r.system.contains("Hazine sahte"));
-    assert!(r.system.contains("Rıza (DEAD)"));
-    assert!(r.system.contains("Sisli bir liman"));
-    assert!(r.system.contains("NOTE-1"));
-    assert!(r.system.contains("Respond in Turkish"));
-    s.lang = Lang::En;
-    assert!(build(&s, &[], "x", None).system.contains("Respond in English"));
 }
 
 fn count(s: &GameState, kind: ItemKind) -> u32 {

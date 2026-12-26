@@ -1,3 +1,4 @@
+//! A turn: the model decides, the program carries out, the model narrates.
 use std::sync::Mutex;
 
 use async_trait::async_trait;
@@ -47,20 +48,56 @@ fn says(text: &str) -> Answer {
 fn calls(tools: Vec<(&str, Value)>) -> Answer {
     reply("", tools, Stop::ToolUse)
 }
-fn check(dc: u8) -> (&'static str, Value) {
-    ("ability_check", json!({"reason":"kapı","ability":"wis","skill":"perception","dc":dc,"mode":"normal"}))
+/// An effect tool call.
+fn act(name: &'static str, when: &str, mut input: Value) -> (&'static str, Value) {
+    input["when"] = when.into();
+    (name, input)
 }
 fn scene(title: &str) -> (&'static str, Value) {
-    ("set_scene", json!({"title":title,"description":""}))
+    act("set_scene", "always", json!({"title":title,"description":""}))
+}
+fn gold(when: &str) -> (&'static str, Value) {
+    act("give_item", when, json!({"item":"gold","count":5}))
+}
+fn hurt(when: &str) -> (&'static str, Value) {
+    act("damage", when, json!({"reason":"tuzak","count":1,"sides":4}))
+}
+fn read(topic: &str) -> (&'static str, Value) {
+    ("read", json!({"topic":topic}))
+}
+fn resolve(change: Value) -> (&'static str, Value) {
+    let mut r = json!({"attempt":"Bakmak","uses_items":false,"items":[],"people":[],"outcome":"Sis var"});
+    r.as_object_mut().unwrap().extend(change.as_object().unwrap().clone());
+    ("resolve", r)
+}
+fn plain() -> (&'static str, Value) {
+    resolve(json!({}))
+}
+fn check(dc: u8) -> (&'static str, Value) {
+    resolve(json!({"check":{"reason":"kapı","ability":"wis","skill":"perception","dc":dc,"mode":"normal",
+                            "success":"FISILTI DUYULUR","failure":"DAL KIRILIR"}}))
 }
 fn state() -> GameState {
     GameState::new(Lang::Tr, "Liman", Character::starter("Ada"))
+}
+fn npc(name: &str) -> Npc {
+    Npc {
+        name: name.into(),
+        place: "Rıhtım".into(),
+        attitude: "gergin".into(),
+        note: "topallar".into(),
+        alive: true,
+    }
 }
 fn results(r: &Request) -> Vec<ToolResult> {
     match r.items.last() {
         Some(Item::ToolResults(x)) => x.clone(),
         other => panic!("{other:?}"),
     }
+}
+/// Everything written in a request, whoever said it.
+fn whole(r: &Request) -> String {
+    format!("{}\n{:?}", r.system, r.items)
 }
 async fn play(
     s: &GameState,
@@ -75,6 +112,16 @@ async fn play(
 async fn turn(s: &GameState, m: &Scripted) -> Result<TurnOutcome, TurnError> {
     play(s, "Bakıyorum", 42, m).await.0
 }
+fn game(live: Vec<LiveEvent>) -> Vec<GameEvent> {
+    live.into_iter().filter_map(|e| if let LiveEvent::Game(g) = e { Some(g) } else { None }).collect()
+}
+/// A seed whose first d20 beats, or misses, DC 13 with the starter's +3.
+fn seed(success: bool) -> u64 {
+    (0..).find(|s| (Dice::from_seed(*s).roll(20) >= 10) == success).unwrap()
+}
+fn has_gold(s: &GameState) -> u32 {
+    s.character.items.iter().find(|i| i.kind.name() == "gold").map_or(0, |i| i.count)
+}
 
 #[tokio::test]
 async fn failed_turn_and_retry_keep_the_roll() {
@@ -84,60 +131,272 @@ async fn failed_turn_and_retry_keep_the_roll() {
     assert_eq!(e, Err(TurnError::Ai(AiError::Network)));
     let good = Scripted::new(vec![calls(vec![check(12)]), says("Fısıltı duyuyorsun.")]);
     let ok = play(&s, "Kulağımı dayıyorum", 42, &good).await.0.unwrap();
-    let first: Vec<_> =
-        live.into_iter().filter_map(|e| if let LiveEvent::Game(g) = e { Some(g) } else { None }).collect();
+    let first = game(live);
     assert_eq!(first.len(), 1);
     assert_eq!(first, ok.events);
 }
 
 #[tokio::test]
-async fn sends_tool_error_back() {
-    let m = Scripted::new(vec![calls(vec![check(40)]), says("Tamam.")]);
-    let s = state();
-    let o = turn(&s, &m).await.unwrap();
+async fn only_the_rolled_branch_happens() {
+    for success in [true, false] {
+        let m = Scripted::new(vec![
+            calls(vec![read("bag"), read("character")]),
+            calls(vec![gold("success"), hurt("failure"), scene("Avlu"), check(13)]),
+            says("Tamam."),
+        ]);
+        let (o, live) = play(&state(), "x", seed(success), &m).await;
+        let o = o.unwrap();
+        assert_eq!(o.state.scene.title, "Avlu");
+        assert_eq!(has_gold(&o.state), if success { 9 } else { 4 });
+        assert_eq!(o.state.character.hp == 12, success);
+        assert!(matches!(&o.events[0], GameEvent::Check { result, .. } if result.success == success));
+        assert_eq!(o.events.len(), 3);
+        assert_eq!(game(live), o.events);
+    }
+}
+
+#[tokio::test]
+async fn narrator_does_not_see_the_other_branch() {
+    for success in [true, false] {
+        let m = Scripted::new(vec![calls(vec![check(13)]), says("Tamam.")]);
+        play(&state(), "x", seed(success), &m).await.0.unwrap();
+        let told = whole(&m.requests()[1]);
+        assert_eq!(told.contains("FISILTI"), success);
+        assert_eq!(told.contains("DAL"), !success);
+        assert!(told.contains(if success { "SUCCESS" } else { "FAILURE" }));
+    }
+}
+
+#[tokio::test]
+async fn branch_effects_need_a_check() {
+    let m = Scripted::new(vec![
+        calls(vec![act("set_scene", "success", json!({"title":"A","description":""})), plain()]),
+        calls(vec![check(12)]),
+        says("Tamam."),
+    ]);
+    turn(&state(), &m).await.unwrap();
+    let r = results(&m.requests()[1]);
+    assert_eq!((r[0].is_error, r[1].is_error), (false, true));
+    assert!(r[1].content.contains("check"));
+}
+
+#[tokio::test]
+async fn item_work_needs_the_bag_first() {
+    let m = Scripted::new(vec![
+        calls(vec![gold("always")]),
+        calls(vec![gold("always"), plain()]),
+        says("Tamam."),
+    ]);
+    let o = turn(&state(), &m).await.unwrap();
     let r = results(&m.requests()[1]);
     assert!(r[0].is_error);
-    assert!(o.events.is_empty());
-    assert_eq!(o.state.character, s.character);
+    assert!(r[0].content.contains("greatsword"), "the refusal shows the bag: {}", r[0].content);
+    assert_eq!(has_gold(&o.state), 9);
+    assert!(!whole(&m.requests()[0]).contains("greatsword"), "the bag is not sent before it is needed");
+}
+
+#[tokio::test]
+async fn reading_counts_from_the_next_reply() {
+    let m = Scripted::new(vec![
+        calls(vec![read("bag"), gold("always"), plain()]),
+        calls(vec![plain()]),
+        says("Tamam."),
+    ]);
+    let o = turn(&state(), &m).await.unwrap();
+    let errors: Vec<_> = results(&m.requests()[1]).iter().map(|r| r.is_error).collect();
+    assert_eq!(errors, [false, true, true]);
+    assert_eq!(has_gold(&o.state), 4);
+}
+
+#[tokio::test]
+async fn wounds_maps_and_people_must_be_read_too() {
+    let mut s = state();
+    s.npcs.push(npc("Rıza"));
+    let person = json!({"name":"rıza","place":"","attitude":"","note":"","alive":true});
+    let m = Scripted::new(vec![
+        calls(vec![
+            hurt("always"),
+            act("place_on_map", "always", json!({"name":"Rıza","x":0,"y":0})),
+            act("upsert_npc", "always", person.clone()),
+            act(
+                "upsert_npc",
+                "always",
+                json!({"name":"Selma","place":"","attitude":"","note":"","alive":true}),
+            ),
+        ]),
+        calls(vec![hurt("always"), act("upsert_npc", "always", person), plain()]),
+        says("Tamam."),
+    ]);
+    let o = turn(&s, &m).await.unwrap();
+    let r = results(&m.requests()[1]);
+    assert_eq!(r.iter().map(|r| r.is_error).collect::<Vec<_>>(), [true, true, true, false]);
+    assert!(r[0].content.contains("12/12") && r[2].content.contains("topallar"));
+    assert_eq!(o.state.npcs.len(), 2);
+}
+
+#[tokio::test]
+async fn people_the_player_names_are_read_in_advance() {
+    let mut s = state();
+    s.npcs = vec![npc("Rıza"), npc("Selma")];
+    s.npcs[1].note = "GÖZLÜKLÜ".into();
+    let named = || resolve(json!({"people":["Rıza"]}));
+    let m = Scripted::new(vec![calls(vec![named()]), says("Tamam.")]);
+    play(&s, "RIZA'ya sesleniyorum", 1, &m).await.0.unwrap();
+    let first = whole(&m.requests()[0]);
+    assert!(first.contains("topallar") && !first.contains("GÖZLÜKLÜ"));
+    assert!(first.contains("Selma"), "names are known, details are not");
+    assert!(whole(&m.requests()[1]).contains("topallar"), "the narrator gets the person as well");
+
+    let m = Scripted::new(vec![calls(vec![scene("A"), named()]), calls(vec![named()]), says("Tamam.")]);
+    let o = play(&s, "Adama sesleniyorum", 1, &m).await.0.unwrap();
+    let r = results(&m.requests()[1]);
+    assert!(r[1].is_error && r[1].content.contains("topallar"));
+    assert_eq!(o.state.scene.title, "", "what was queued before reading is dropped");
+}
+
+#[tokio::test]
+async fn people_who_take_part_must_be_on_record() {
+    let m = Scripted::new(vec![
+        calls(vec![resolve(json!({"people":["Ada", "Hayalet"]}))]),
+        calls(vec![resolve(json!({"people":["Ada"]}))]),
+        says("Tamam."),
+    ]);
+    turn(&state(), &m).await.unwrap();
+    let r = results(&m.requests()[1]);
+    assert!(r[0].is_error && r[0].content.contains("Hayalet"));
+}
+
+#[tokio::test]
+async fn missing_item_cannot_be_used() {
+    let uses = |item: &str| resolve(json!({"uses_items":true,"items":[item]}));
+    let m = Scripted::new(vec![
+        calls(vec![uses("yay")]),
+        calls(vec![uses("yay")]),
+        calls(vec![uses("greatsword")]),
+        says("Tamam."),
+    ]);
+    turn(&state(), &m).await.unwrap();
+    let seen = m.requests();
+    assert!(results(&seen[1])[0].content.contains("greatsword"));
+    let second = results(&seen[2]);
+    assert!(second[0].is_error && second[0].content.contains("yay"));
+    assert!(whole(&seen[3]).contains("greatsword"), "the narrator gets the bag when it matters");
+}
+
+#[tokio::test]
+async fn an_item_can_be_found_and_used_at_once() {
+    let key = act("give_story_item", "always", json!({"name":"Anahtar","note":""}));
+    let m = Scripted::new(vec![
+        calls(vec![read("bag")]),
+        calls(vec![key, resolve(json!({"uses_items":true,"items":["anahtar"]}))]),
+        says("Tamam."),
+    ]);
+    assert_eq!(turn(&state(), &m).await.unwrap().state.character.story_items.len(), 1);
+}
+
+#[tokio::test]
+async fn narrator_has_no_tools_and_no_secrets() {
+    let mut s = state();
+    s.secrets.push(Secret { id: 1, text: "Kaptan hain".into(), revealed: false });
+    let secret = act("record_secret", "always", json!({"text":"Depo boş"}));
+    let m = Scripted::new(vec![calls(vec![secret, plain()]), says("Tamam.")]);
+    let o = turn(&s, &m).await.unwrap();
+    assert_eq!(o.state.secrets.len(), 2);
+    let seen = m.requests();
+    assert!(whole(&seen[0]).contains("Kaptan hain") && !seen[0].tools.is_empty() && seen[0].think);
+    let told = whole(&seen[1]);
+    assert!(!told.contains("hain") && !told.contains("Depo boş"));
+    assert!(seen[1].tools.is_empty() && !seen[1].think);
+    assert!(told.contains("Sis var") && told.contains("Turkish"));
+}
+
+#[tokio::test]
+async fn deciding_text_is_not_shown() {
+    let m = Scripted::new(vec![reply("GİZLİ PLAN", vec![plain()], Stop::ToolUse), says("Sis dağılıyor.")]);
+    let (o, live) = play(&state(), "x", 1, &m).await;
+    let o = o.unwrap();
+    assert_eq!(o.narration, "Sis dağılıyor.");
+    assert_eq!(live, [LiveEvent::Text("Sis dağılıyor.".into())]);
+    assert_eq!(o.state.usage, Usage { input_tokens: 20, output_tokens: 2 });
+}
+
+#[tokio::test]
+async fn asks_once_for_a_missing_decision() {
+    let m = Scripted::new(vec![says("Sis var."), calls(vec![plain()]), says("Tamam.")]);
+    assert_eq!(turn(&state(), &m).await.unwrap().narration, "Tamam.");
+    assert!(matches!(m.requests()[1].items.last(), Some(Item::User(t)) if t.contains("resolve")));
+    let m = Scripted::new(vec![says("Sis var."), says("  ")]);
+    assert_eq!(turn(&state(), &m).await, Err(TurnError::NoDecision));
+}
+
+#[tokio::test]
+async fn an_effect_that_became_impossible_is_reported() {
+    let mut s = state();
+    (s.character.hp, s.character.max_hp) = (1, 1);
+    let heal = act("heal", "always", json!({"reason":"iksir","count":1,"sides":4}));
+    let big = act("damage", "always", json!({"reason":"kaya","count":1,"sides":10}));
+    let m =
+        Scripted::new(vec![calls(vec![read("character")]), calls(vec![big, heal, plain()]), says("Tamam.")]);
+    let seed = (0..).find(|s| Dice::from_seed(*s).roll(10) >= 2).unwrap();
+    let o = play(&s, "x", seed, &m).await.0.unwrap();
+    assert_eq!(o.state.character.life, Life::Dead);
+    assert_eq!(o.events.len(), 1);
+    assert!(whole(&m.requests()[2]).contains("did not happen"));
+}
+
+#[tokio::test]
+async fn sends_tool_error_back() {
+    for bad in [check(40), check(4), resolve(json!({"outcome":" "})), resolve(json!({"roll":20}))] {
+        let m = Scripted::new(vec![calls(vec![bad]), calls(vec![plain()]), says("Tamam.")]);
+        let o = turn(&state(), &m).await.unwrap();
+        assert!(results(&m.requests()[1])[0].is_error);
+        assert!(o.events.is_empty());
+    }
 }
 
 #[tokio::test]
 async fn broken_json_is_tool_error() {
     let mut a = calls(vec![check(12)]);
     a.as_mut().unwrap().message.tool_calls[0].input = Err("bad".into());
-    let m = Scripted::new(vec![a, says("Tamam.")]);
+    let m = Scripted::new(vec![a, calls(vec![plain()]), says("Tamam.")]);
     assert!(turn(&state(), &m).await.unwrap().events.is_empty());
     assert!(results(&m.requests()[1])[0].is_error);
 }
 
 #[tokio::test]
-async fn runs_calls_in_order_and_answers_all() {
-    let m = Scripted::new(vec![calls(vec![scene("A"), check(99), scene("B")]), says("Tamam.")]);
+async fn a_refused_effect_holds_the_decision_back() {
+    let bad = act("set_scene", "always", json!({"title":" ","description":""}));
+    let untimed = ("set_scene", json!({"title":"B","description":""}));
+    let m = Scripted::new(vec![
+        calls(vec![plain(), scene("A"), bad, untimed]),
+        calls(vec![plain()]),
+        says("Tamam."),
+    ]);
     let o = turn(&state(), &m).await.unwrap();
     let r = results(&m.requests()[1]);
-    assert_eq!(r.iter().map(|r| r.call_id.as_str()).collect::<Vec<_>>(), ["c0", "c1", "c2"]);
-    assert_eq!(r.iter().map(|r| r.is_error).collect::<Vec<_>>(), [false, true, false]);
-    assert_eq!(o.state.scene.title, "B");
+    assert_eq!(r.iter().map(|r| r.call_id.as_str()).collect::<Vec<_>>(), ["c0", "c1", "c2", "c3"]);
+    assert_eq!(r.iter().map(|r| r.is_error).collect::<Vec<_>>(), [true, false, true, true]);
+    assert_eq!(o.state.scene.title, "A", "accepted effects stay queued");
 }
 
 #[tokio::test]
 async fn cut_reply_runs_no_tools() {
-    let m = Scripted::new(vec![reply("yarım", vec![scene("A")], Stop::MaxTokens)]);
+    let m = Scripted::new(vec![reply("yarım", vec![scene("A"), plain()], Stop::MaxTokens)]);
     let (r, live) = play(&state(), "x", 1, &m).await;
     assert_eq!(r, Err(TurnError::Truncated));
-    assert!(live.iter().all(|e| matches!(e, LiveEvent::Text(_))));
+    assert!(live.is_empty());
 }
 
 #[tokio::test]
 async fn limit_is_twelve() {
-    let many = |n: usize| calls((0..n).map(|i| scene(&format!("S{i}"))).collect());
-    let m = Scripted::new(vec![many(12), many(1), says("Bitti.")]);
+    let many = |n: usize| (0..n).map(|i| scene(&format!("S{i}"))).collect::<Vec<_>>();
+    let m = Scripted::new(vec![calls(many(12)), calls(many(1)), calls(vec![plain()]), says("Bitti.")]);
     let o = turn(&state(), &m).await.unwrap();
     assert_eq!((o.events.len(), o.state.scene.title.as_str()), (12, "S11"));
     assert!(results(&m.requests()[1]).iter().all(|r| !r.is_error));
     assert!(results(&m.requests()[2])[0].is_error);
 
-    let m = Scripted::new(vec![many(13), many(1)]);
+    let m = Scripted::new(vec![calls(many(13)), calls(many(1))]);
     assert_eq!(turn(&state(), &m).await, Err(TurnError::ToolLimit));
     assert_eq!(m.requests().len(), 2);
 }
@@ -146,11 +405,14 @@ async fn limit_is_twelve() {
 async fn unusable_replies() {
     for (a, want) in [
         (reply("", vec![], Stop::Refusal), TurnError::Refused),
-        (says("  "), TurnError::EmptyReply),
+        (reply("a", vec![], Stop::MaxTokens), TurnError::Truncated),
         (reply("a", vec![], Stop::Other("x".into())), TurnError::Ai(AiError::BadResponse)),
     ] {
-        assert_eq!(turn(&state(), &Scripted::new(vec![a])).await, Err(want));
+        assert_eq!(turn(&state(), &Scripted::new(vec![a.clone()])).await, Err(want));
+        assert_eq!(turn(&state(), &Scripted::new(vec![calls(vec![plain()]), a])).await, Err(want));
     }
+    let silent = Scripted::new(vec![calls(vec![plain()]), says("  ")]);
+    assert_eq!(turn(&state(), &silent).await, Err(TurnError::EmptyReply));
 }
 
 #[tokio::test]
@@ -159,7 +421,7 @@ async fn input_limits() {
     assert_eq!(play(&state(), " \n", 1, &none).await.0, Err(TurnError::EmptyInput));
     assert_eq!(play(&state(), &"ı".repeat(4001), 1, &none).await.0, Err(TurnError::InputTooLong));
     assert!(none.requests().is_empty());
-    let m = Scripted::new(vec![says("Tamam.")]);
+    let m = Scripted::new(vec![calls(vec![plain()]), says("Tamam.")]);
     assert!(play(&state(), &"ı".repeat(4000), 1, &m).await.0.is_ok());
 }
 
@@ -167,50 +429,36 @@ async fn input_limits() {
 async fn dead_character_cannot_act() {
     let mut s = state();
     (s.character.hp, s.character.life) = (0, Life::Dead);
-    let m = Scripted::new(vec![]);
-    assert_eq!(turn(&s, &m).await, Err(TurnError::CharacterDead));
+    assert_eq!(turn(&s, &Scripted::new(vec![])).await, Err(TurnError::CharacterDead));
 }
 
 #[tokio::test]
 async fn dying_rolls_death_save_first() {
     let mut s = state();
     (s.character.hp, s.character.life) = (0, Life::Dying { successes: 0, failures: 0 });
-    let m = Scripted::new(vec![says("Karanlık.")]);
+    let m = Scripted::new(vec![calls(vec![plain()]), says("Karanlık.")]);
     let o = turn(&s, &m).await.unwrap();
     let roll = Dice::from_seed(42).roll(20);
     assert_eq!(o.events, [GameEvent::DeathSave { roll }]);
     assert_ne!(o.state.character.life, s.character.life);
-    assert!(m.requests()[0].system.contains(&format!("rolled {roll}")));
+    assert!(m.requests().iter().all(|r| whole(r).contains(&format!("rolled {roll}"))));
 }
 
 #[tokio::test]
 async fn stable_wakes_with_one_hp() {
     let mut s = state();
     (s.character.hp, s.character.life) = (0, Life::Stable);
-    let o = turn(&s, &Scripted::new(vec![says("Uyanıyorsun.")])).await.unwrap();
+    let o = turn(&s, &Scripted::new(vec![calls(vec![plain()]), says("Uyanıyorsun.")])).await.unwrap();
     assert_eq!((o.state.character.hp, o.state.character.life), (1, Life::Awake));
 }
 
 #[tokio::test]
-async fn death_ends_with_narration() {
+async fn death_goes_straight_to_the_narration() {
     let mut s = state();
     (s.character.hp, s.character.life) = (0, Life::Dying { successes: 0, failures: 2 });
     let seed = (0..).find(|s| Dice::from_seed(*s).roll(20) < 10).unwrap();
-    let o = play(&s, "x", seed, &Scripted::new(vec![says("Son.")])).await.0.unwrap();
-    assert_eq!(o.state.character.life, Life::Dead);
-    assert_eq!(o.narration, "Son.");
-}
-
-#[tokio::test]
-async fn usage_adds_up_and_text_joins() {
-    let m = Scripted::new(vec![reply("Eğiliyorsun.", vec![check(12)], Stop::ToolUse), says("Duydun.")]);
-    let (o, live) = play(&state(), "x", 1, &m).await;
-    let o = o.unwrap();
-    assert_eq!(o.state.usage, Usage { input_tokens: 20, output_tokens: 2 });
-    assert_eq!(o.narration, "Eğiliyorsun.\n\nDuydun.");
-    let streamed: String = live
-        .iter()
-        .filter_map(|e| if let LiveEvent::Text(t) = e { Some(t.as_str()) } else { None })
-        .collect();
-    assert_eq!(streamed, o.narration);
+    let m = Scripted::new(vec![says("Son.")]);
+    let o = play(&s, "x", seed, &m).await.0.unwrap();
+    assert_eq!((o.state.character.life, o.narration.as_str()), (Life::Dead, "Son."));
+    assert!(m.requests()[0].tools.is_empty());
 }

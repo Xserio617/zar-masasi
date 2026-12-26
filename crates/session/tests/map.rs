@@ -6,16 +6,17 @@ use zar_ai::*;
 use zar_rules::{Character, Life};
 use zar_session::*;
 
-/// Makes the given tool calls, then ends the turn. Keeps what it was sent.
+/// Answers from a script of tool calls, then narrates. Keeps what it was sent.
 struct Dm {
-    calls: Mutex<Option<Vec<(&'static str, Value)>>>,
+    script: Mutex<Vec<Vec<(&'static str, Value)>>>,
     seen: Mutex<Vec<Request>>,
 }
 #[async_trait]
 impl Model for Dm {
     async fn reply(&self, r: &Request, _: &(dyn Fn(&str) + Send + Sync)) -> Result<Reply, AiError> {
         self.seen.lock().unwrap().push(r.clone());
-        let calls = self.calls.lock().unwrap().take().unwrap_or_default();
+        let mut script = self.script.lock().unwrap();
+        let calls = if script.is_empty() { vec![] } else { script.remove(0) };
         let stop = if calls.is_empty() { Stop::End } else { Stop::ToolUse };
         let tool_calls = calls
             .into_iter()
@@ -26,19 +27,31 @@ impl Model for Dm {
         Ok(Reply { message, stop, usage: None })
     }
 }
+fn resolve() -> Vec<(&'static str, Value)> {
+    let input = json!({"attempt": "x", "uses_items": false, "items": [], "people": [], "outcome": "olur"});
+    vec![("resolve", input)]
+}
+fn results(r: &Request) -> &[ToolResult] {
+    let Some(Item::ToolResults(results)) = r.items.last() else { panic!() };
+    results
+}
 
 /// The new state and, for every call, whether it was refused.
-async fn dm(s: &GameState, calls: Vec<(&'static str, Value)>) -> (GameState, Vec<bool>) {
-    let model = Dm { calls: Mutex::new(Some(calls)), seen: Mutex::default() };
+async fn dm(s: &GameState, mut calls: Vec<(&'static str, Value)>) -> (GameState, Vec<bool>) {
+    calls.iter_mut().for_each(|c| c.1["when"] = "always".into());
+    let script = vec![vec![("read", json!({"topic": "map"}))], calls, resolve()];
+    let model = Dm { script: Mutex::new(script), seen: Mutex::default() };
     let state = run_turn(s, &[], "x", 1, &model, &|_| {}).await.unwrap().state;
     let seen = model.seen.into_inner().unwrap();
-    let Some(Item::ToolResults(results)) = seen[1].items.last() else { panic!() };
-    (state, results.iter().map(|r| r.is_error).collect())
+    (state, results(&seen[2]).iter().map(|r| r.is_error).collect())
 }
-async fn system(s: &GameState) -> String {
-    let model = Dm { calls: Mutex::new(None), seen: Mutex::default() };
+/// Everything the model learns when it reads these topics.
+async fn reads(s: &GameState, topics: &[&str]) -> String {
+    let calls = topics.iter().map(|t| ("read", json!({"topic": t}))).collect();
+    let model = Dm { script: Mutex::new(vec![calls, resolve()]), seen: Mutex::default() };
     run_turn(s, &[], "x", 1, &model, &|_| {}).await.unwrap();
-    model.seen.into_inner().unwrap()[0].system.clone()
+    let seen = model.seen.into_inner().unwrap();
+    results(&seen[1]).iter().map(|r| r.content.as_str()).collect::<Vec<_>>().join("\n")
 }
 
 fn area(texture: &str, x: i32, y: i32, width: i32, height: i32) -> Value {
@@ -187,7 +200,7 @@ async fn dm_moves_people_and_the_player() {
 async fn dm_knows_the_map_and_the_bag() {
     let mut s = at_house("door").await;
     s.walk(3, 4).unwrap();
-    let text = system(&s).await;
+    let text = reads(&s, &["map", "bag"]).await;
     for part in ["Ada is at (3, 4)", "Reis at (7, 2)", "chest at (7, 1)", "door at (4, 2)", "greatsword"] {
         assert!(text.contains(part), "{part}");
     }

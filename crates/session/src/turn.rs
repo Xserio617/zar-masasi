@@ -1,9 +1,11 @@
-use std::sync::atomic::{AtomicBool, Ordering};
-
-use zar_ai::{AiError, Item, Model, Stop, ToolResult};
+use zar_ai::{AiError, Item, Model, Reply, Stop, ToolResult};
 use zar_rules::{Dice, Life, death_save, heal};
 
-use crate::{GameEvent, GameState, PastTurn, prompt, tools};
+use crate::{
+    GameEvent, GameState, PastTurn,
+    decide::{Deciding, Decision, Step},
+    prompt,
+};
 
 pub const MAX_INPUT_CHARS: usize = 4000;
 const MAX_TOOL_CALLS: usize = 12;
@@ -34,6 +36,8 @@ pub enum TurnError {
     Ai(#[from] AiError),
     #[error("the model kept calling tools")]
     ToolLimit,
+    #[error("the model did not decide what happens")]
+    NoDecision,
     #[error("the reply was cut off")]
     Truncated,
     #[error("the model refused")]
@@ -79,8 +83,88 @@ pub fn check_input<'a>(state: &GameState, input: &'a str) -> Result<&'a str, Tur
     }
 }
 
-/// Plays a turn on a copy of the state. The same seed gives the same dice, so
-/// a retry after a failure cannot improve a roll.
+/// Turns the ways a reply can be unusable into errors.
+fn usable(reply: &Reply) -> Result<(), TurnError> {
+    match reply.stop {
+        Stop::ToolUse | Stop::End => Ok(()),
+        Stop::MaxTokens => Err(TurnError::Truncated),
+        Stop::Refusal => Err(TurnError::Refused),
+        Stop::Other(_) => Err(AiError::BadResponse.into()),
+    }
+}
+
+/// Lets the model read and queue effects until it calls resolve. Only the
+/// token count of the state changes here.
+async fn decide(
+    state: &mut GameState,
+    history: &[PastTurn],
+    input: &str,
+    note: Option<&str>,
+    model: &dyn Model,
+) -> Result<Decision, TurnError> {
+    let start = state.clone();
+    let mut deciding = Deciding::new(&start, history, input);
+    let mut request = prompt::decide(&start, history, input, note, &deciding.read_in_advance());
+    let (mut used, mut warned, mut reminded) = (0, false, false);
+    loop {
+        let reply = model.reply(&request, &|_| {}).await?;
+        state.usage += reply.usage.unwrap_or_default();
+        usable(&reply)?;
+        let calls = &reply.message.tool_calls;
+        if calls.is_empty() {
+            if reminded {
+                return Err(TurnError::NoDecision);
+            }
+            reminded = true;
+            if !reply.message.text.trim().is_empty() {
+                request.items.push(Item::Assistant(reply.message));
+            }
+            let text = "Text does not count in this step. Queue the effects and call resolve.";
+            request.items.push(Item::User(text.to_owned()));
+            continue;
+        }
+
+        let last_chance = warned;
+        let mut results: Vec<Option<ToolResult>> = vec![None; calls.len()];
+        // A decision counts only once everything next to it is known.
+        let (last, first): (Vec<usize>, Vec<usize>) =
+            (0..calls.len()).partition(|&i| calls[i].name == "resolve");
+        let mut held = false;
+        for i in first.into_iter().chain(last) {
+            let call = &calls[i];
+            let step = if used >= MAX_TOOL_CALLS && call.name != "resolve" {
+                warned = true;
+                Step::Refused("tool limit reached for this turn; call resolve now".to_owned())
+            } else {
+                used += 1;
+                deciding.handle(call, held)
+            };
+            held |= call.name == "read";
+            let (content, is_error) = match step {
+                Step::Done(decision) => return Ok(decision),
+                Step::Answer(text) => (text, false),
+                Step::Refused(text) => (text, true),
+                Step::StartOver(text) => {
+                    used = 0;
+                    (text, true)
+                }
+            };
+            held |= is_error;
+            results[i] = Some(ToolResult { call_id: call.id.clone(), content, is_error });
+        }
+        if last_chance {
+            return Err(TurnError::ToolLimit);
+        }
+        warned |= used >= 2 * MAX_TOOL_CALLS;
+        deciding.next_reply();
+        request.items.push(Item::Assistant(reply.message));
+        request.items.push(Item::ToolResults(results.into_iter().flatten().collect()));
+    }
+}
+
+/// Plays a turn on a copy of the state: the model decides, the program carries
+/// it out, the model tells it. The same seed gives the same dice, so a retry
+/// after a failure cannot improve a roll.
 pub async fn run_turn(
     state: &GameState,
     history: &[PastTurn],
@@ -93,70 +177,33 @@ pub async fn run_turn(
     let mut state = state.clone();
     let mut dice = Dice::from_seed(seed);
     let mut events = vec![];
-    let (note, opening) = open_turn(&mut state, &mut dice);
-    if let Some(event) = opening {
+    let mut happened = |event: GameEvent| {
         on_event(LiveEvent::Game(event.clone()));
         events.push(event);
-    }
-    let mut request = prompt::build(&state, history, input, note.as_deref());
-    let mut parts: Vec<String> = vec![];
-    let (mut used, mut warned) = (0, false);
+    };
+    let (note, opening) = open_turn(&mut state, &mut dice);
+    opening.into_iter().for_each(&mut happened);
+    let note = note.as_deref();
 
-    loop {
-        // Separates this reply's text from the text before the last tools.
-        let gap = AtomicBool::new(!parts.is_empty());
-        let reply = model
-            .reply(&request, &|text| {
-                if text.is_empty() {
-                    return;
-                }
-                if gap.swap(false, Ordering::Relaxed) {
-                    on_event(LiveEvent::Text("\n\n".to_owned()));
-                }
+    let mut decision = None;
+    let mut results = vec![];
+    if state.character.life != Life::Dead {
+        let decided = decide(&mut state, history, input, note, model).await?;
+        results = decided.carry_out(&mut state, &mut dice, history.len() as u32 + 1, &mut happened);
+        decision = Some(decided);
+    }
+
+    let request = prompt::narrate(&state, history, input, note, decision.as_ref(), &results);
+    let reply = model
+        .reply(&request, &|text| {
+            if !text.is_empty() {
                 on_event(LiveEvent::Text(text.to_owned()));
-            })
-            .await?;
-        state.usage += reply.usage.unwrap_or_default();
-        if !reply.message.text.trim().is_empty() {
-            parts.push(reply.message.text.trim().to_owned());
-        }
-        match reply.stop {
-            Stop::ToolUse if !reply.message.tool_calls.is_empty() => {}
-            Stop::ToolUse | Stop::End => break,
-            Stop::MaxTokens => return Err(TurnError::Truncated),
-            Stop::Refusal => return Err(TurnError::Refused),
-            Stop::Other(_) => return Err(AiError::BadResponse.into()),
-        }
-        if warned {
-            return Err(TurnError::ToolLimit);
-        }
-
-        let mut results = vec![];
-        for call in &reply.message.tool_calls {
-            let done = if used == MAX_TOOL_CALLS {
-                warned = true;
-                Err("tool limit reached for this turn; finish the narration without tools".to_owned())
-            } else {
-                used += 1;
-                tools::apply(&mut state, call, &mut dice, history.len() as u32 + 1)
-            };
-            let (content, is_error) = match done {
-                Ok((text, event)) => {
-                    if let Some(event) = event {
-                        on_event(LiveEvent::Game(event.clone()));
-                        events.push(event);
-                    }
-                    (text, false)
-                }
-                Err(text) => (text, true),
-            };
-            results.push(ToolResult { call_id: call.id.clone(), content, is_error });
-        }
-        request.items.push(Item::Assistant(reply.message));
-        request.items.push(Item::ToolResults(results));
-    }
-
-    let narration = parts.join("\n\n");
+            }
+        })
+        .await?;
+    state.usage += reply.usage.unwrap_or_default();
+    usable(&reply)?;
+    let narration = reply.message.text.trim().to_owned();
     if narration.is_empty() {
         return Err(TurnError::EmptyReply);
     }

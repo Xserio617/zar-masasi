@@ -5,7 +5,7 @@ mod check;
 mod dice;
 mod vitals;
 
-pub use character::{Abilities, Ability, Character, Item, ItemKind, Life, Skill};
+pub use character::{Abilities, Ability, Character, Item, ItemKind, Life, Skill, StoryItem};
 pub use check::{CheckRequest, CheckResult, RollMode, ability_check};
 pub use dice::Dice;
 pub use vitals::{damage, death_save, heal};

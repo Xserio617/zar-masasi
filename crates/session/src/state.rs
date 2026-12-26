@@ -28,6 +28,36 @@ pub struct Secret {
     pub revealed: bool,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum FactKind {
+    Promise,
+    Clue,
+    Death,
+    Deal,
+    Enemy,
+    Quest,
+    Other,
+}
+
+/// Something that happened and must not be forgotten. The player sees it.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Fact {
+    pub id: u32,
+    pub turn: u32,
+    pub kind: FactKind,
+    pub text: String,
+    /// False once it is settled and needs no more attention.
+    pub open: bool,
+}
+
+/// A summary that stands in for turns no longer sent to the model.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Chapter {
+    pub last_turn: u32,
+    pub text: String,
+}
+
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Scene {
     pub title: String,
@@ -44,6 +74,13 @@ pub struct GameState {
     pub secrets: Vec<Secret>,
     #[serde(default)]
     pub map: Option<Map>,
+    #[serde(default)]
+    pub facts: Vec<Fact>,
+    #[serde(default)]
+    pub chapters: Vec<Chapter>,
+    /// Turns covered by a summary, even if the player deleted it later.
+    #[serde(default)]
+    pub summarized: u32,
     pub usage: Usage,
 }
 
@@ -68,6 +105,9 @@ impl GameState {
             npcs: vec![],
             secrets: vec![],
             map: None,
+            facts: vec![],
+            chapters: vec![],
+            summarized: 0,
             usage: Usage::default(),
         }
     }
@@ -121,4 +161,6 @@ pub enum GameEvent {
     SceneChanged { title: String },
     MapDrawn { name: String },
     SecretRevealed { text: String },
+    ItemGained { item: String, count: u32 },
+    ItemLost { item: String, count: u32 },
 }

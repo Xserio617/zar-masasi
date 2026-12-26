@@ -1,10 +1,13 @@
 use serde::{Deserialize, de::DeserializeOwned};
 use serde_json::{Value, json};
 use zar_ai::{ToolCall, ToolSpec};
-use zar_rules::{Ability, Character, CheckRequest, Dice, Life, RollMode, Skill, ability_check, damage, heal};
+use zar_rules::{
+    Ability, Character, CheckRequest, Dice, Item, ItemKind, Life, RollMode, Skill, StoryItem, ability_check,
+    damage, heal,
+};
 
 use crate::{
-    Cell, GameEvent, GameState, Ground, Map, Npc, Object, Person, Scene, Secret, Spot,
+    Cell, Fact, FactKind, GameEvent, GameState, Ground, Map, Npc, Object, Person, Scene, Secret, Spot,
     map::{MAX_HEIGHT, MAX_WIDTH},
     state::same_name,
 };
@@ -43,6 +46,7 @@ pub(crate) fn specs() -> Vec<ToolSpec> {
             "additionalProperties": false
         }})
     };
+    let kinds = ItemKind::ALL.map(ItemKind::name);
     vec![
         tool(
             "ability_check",
@@ -91,6 +95,42 @@ pub(crate) fn specs() -> Vec<ToolSpec> {
         tool(
             "reveal_secret",
             "Mark a hidden fact as learned by the player. Its text then appears in the player's notes.",
+            json!({"id": {"type": "integer"}}),
+            &[],
+        ),
+        tool(
+            "give_item",
+            "Put an item the rules know into the character's bag, such as loot or payment.",
+            json!({"item": {"type": "string", "enum": kinds}, "count": {"type": "integer", "minimum": 1}}),
+            &[],
+        ),
+        tool(
+            "give_story_item",
+            "Put any other thing into the bag, such as a key or a letter. It has no effect on the rules. The \
+             player sees the note.",
+            json!({"name": text(), "note": text()}),
+            &[],
+        ),
+        tool(
+            "take_item",
+            "Take something out of the bag because it was used up, given away, sold or lost. Name it as the bag \
+             does.",
+            json!({"item": text(), "count": {"type": "integer", "minimum": 1}}),
+            &[],
+        ),
+        tool(
+            "remember",
+            "Record something that must still be true much later: a promise, a clue the character found, a death, a \
+             deal, a new enemy, a quest. One short sentence with names. The player sees it, so hidden facts belong \
+             in record_secret.",
+            json!({"kind": {"type": "string",
+                        "enum": ["promise", "clue", "death", "deal", "enemy", "quest", "other"]},
+                   "text": text()}),
+            &[],
+        ),
+        tool(
+            "settle",
+            "Close a record that is over, such as a promise kept or a quest finished.",
             json!({"id": {"type": "integer"}}),
             &[],
         ),
@@ -262,6 +302,33 @@ struct RevealInput {
     id: u32,
 }
 
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ItemInput {
+    item: String,
+    count: u32,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct StoryItemInput {
+    name: String,
+    note: String,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct FactInput {
+    kind: FactKind,
+    text: String,
+}
+
+/// Accepts "dungeoneers pack" as well as "dungeoneers_pack".
+pub(crate) fn item_kind(name: &str) -> Option<ItemKind> {
+    let name = name.trim().replace(' ', "_");
+    ItemKind::ALL.into_iter().find(|k| same_name(k.name(), &name))
+}
+
 fn parse<T: DeserializeOwned>(input: Value) -> Result<T, String> {
     serde_json::from_value(input).map_err(|e| e.to_string())
 }
@@ -303,6 +370,7 @@ pub(crate) fn apply(
     state: &mut GameState,
     call: &ToolCall,
     dice: &mut Dice,
+    turn: u32,
 ) -> Result<(String, Option<GameEvent>), String> {
     let input = call.input.clone()?;
     match call.name.as_str() {
@@ -378,6 +446,65 @@ pub(crate) fn apply(
             secret.revealed = true;
             let event = GameEvent::SecretRevealed { text: secret.text.clone() };
             Ok(("The player now knows this.".to_owned(), Some(event)))
+        }
+        "give_item" => {
+            let ItemInput { item, count } = parse(input)?;
+            let kind = item_kind(&item).ok_or("the rules do not know that item; use give_story_item")?;
+            let limit = if kind == ItemKind::Gold { 50 * u32::from(state.character.level) } else { 20 };
+            if !(1..=limit).contains(&count) {
+                return Err(format!("count must be 1 to {limit} for {}", kind.name()));
+            }
+            let items = &mut state.character.items;
+            match items.iter_mut().find(|i| i.kind == kind) {
+                Some(pile) => pile.count = pile.count.saturating_add(count),
+                None => items.push(Item { kind, count }),
+            }
+            let item = kind.name().to_owned();
+            Ok((format!("Put {count} {item} into the bag."), Some(GameEvent::ItemGained { item, count })))
+        }
+        "give_story_item" => {
+            let StoryItemInput { name, note } = parse(input)?;
+            let name = filled(&name, "name")?;
+            if item_kind(&name).is_some() {
+                return Err("the rules know that item; use give_item".to_owned());
+            }
+            let items = &mut state.character.story_items;
+            if items.iter().any(|i| same_name(&i.name, &name)) {
+                return Err(format!("{name} is already in the bag"));
+            }
+            items.push(StoryItem { name: name.clone(), note });
+            Ok((format!("Put {name} into the bag."), Some(GameEvent::ItemGained { item: name, count: 1 })))
+        }
+        "take_item" => {
+            let ItemInput { item, count } = parse(input)?;
+            let c = &mut state.character;
+            let missing = || format!("the bag does not hold {count} of {item}");
+            if count == 0 {
+                return Err("count must be at least 1".to_owned());
+            }
+            let item = if let Some(kind) = item_kind(&item) {
+                let pile = c.items.iter_mut().find(|i| i.kind == kind && i.count >= count);
+                pile.ok_or_else(missing)?.count -= count;
+                c.items.retain(|i| i.count > 0);
+                kind.name().to_owned()
+            } else {
+                let at = c.story_items.iter().position(|i| count == 1 && same_name(&i.name, item.trim()));
+                c.story_items.remove(at.ok_or_else(missing)?).name
+            };
+            Ok((format!("Took {count} {item} out of the bag."), Some(GameEvent::ItemLost { item, count })))
+        }
+        "remember" => {
+            let FactInput { kind, text } = parse(input)?;
+            let text = filled(&text, "text")?;
+            let id = state.facts.iter().map(|f| f.id).max().unwrap_or(0) + 1;
+            state.facts.push(Fact { id, turn, kind, text, open: true });
+            Ok((format!("Recorded with id {id}."), None))
+        }
+        "settle" => {
+            let RevealInput { id } = parse(input)?;
+            let fact = state.facts.iter_mut().find(|f| f.id == id && f.open);
+            fact.ok_or("there is no open record with that id")?.open = false;
+            Ok(("Settled.".to_owned(), None))
         }
         "draw_map" => {
             let input: MapInput = parse(input)?;

@@ -138,7 +138,7 @@ pub async fn run_turn(
                 Err("tool limit reached for this turn; finish the narration without tools".to_owned())
             } else {
                 used += 1;
-                tools::apply(&mut state, call, &mut dice)
+                tools::apply(&mut state, call, &mut dice, history.len() as u32 + 1)
             };
             let (content, is_error) = match done {
                 Ok((text, event)) => {

@@ -78,6 +78,9 @@ pub enum ItemKind {
 }
 
 impl ItemKind {
+    pub const ALL: [Self; 6] =
+        [Self::ChainMail, Self::Greatsword, Self::Flail, Self::Javelin, Self::DungeoneersPack, Self::Gold];
+
     pub fn name(self) -> &'static str {
         match self {
             Self::ChainMail => "chain_mail",
@@ -96,6 +99,13 @@ pub struct Item {
     pub count: u32,
 }
 
+/// Something that matters to the story and has no effect on the rules.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct StoryItem {
+    pub name: String,
+    pub note: String,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Character {
     pub name: String,
@@ -110,6 +120,8 @@ pub struct Character {
     pub life: Life,
     #[serde(default)]
     pub items: Vec<Item>,
+    #[serde(default)]
+    pub story_items: Vec<StoryItem>,
 }
 
 impl Character {
@@ -136,6 +148,7 @@ impl Character {
             ]
             .map(|(kind, count)| Item { kind, count })
             .into(),
+            story_items: vec![],
         }
     }
 

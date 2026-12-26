@@ -1,10 +1,10 @@
 //! Tests of the private pieces: tools and prompt.
 use serde_json::{Value, json};
 use zar_ai::{Item, ToolCall};
-use zar_rules::{Character, Dice, Life};
+use zar_rules::{Character, Dice, ItemKind, Life};
 
 use crate::{
-    GameEvent, GameState, Lang, PastTurn,
+    Fact, FactKind, GameEvent, GameState, Lang, PastTurn,
     prompt::{self, build},
     tools::{apply, specs},
 };
@@ -14,7 +14,7 @@ fn state() -> GameState {
 }
 fn run(s: &mut GameState, name: &str, input: Value) -> Result<(String, Option<GameEvent>), String> {
     let call = ToolCall { id: "1".into(), name: name.into(), input: Ok(input) };
-    apply(s, &call, &mut Dice::from_seed(1))
+    apply(s, &call, &mut Dice::from_seed(1), 7)
 }
 /// The call must fail and leave the state alone.
 fn refused(s: &GameState, name: &str, input: Value) -> String {
@@ -167,8 +167,9 @@ fn every_tool_has_a_closed_schema() {
     let names: Vec<_> = specs().iter().map(|t| t.name.clone()).collect();
     let records =
         ["ability_check", "damage", "heal", "upsert_npc", "set_scene", "record_secret", "reveal_secret"];
+    let things = ["give_item", "give_story_item", "take_item", "remember", "settle"];
     let map = ["draw_map", "paint_map", "place_on_map", "remove_from_map"];
-    assert_eq!(names, [&records[..], &map].concat());
+    assert_eq!(names, [&records[..], &things, &map].concat());
     for t in specs() {
         assert_eq!(t.input_schema["additionalProperties"], false, "{}", t.name);
     }
@@ -204,4 +205,77 @@ fn prompt_marks_secrets_npcs_and_language() {
     assert!(r.system.contains("Respond in Turkish"));
     s.lang = Lang::En;
     assert!(build(&s, &[], "x", None).system.contains("Respond in English"));
+}
+
+fn count(s: &GameState, kind: ItemKind) -> u32 {
+    s.character.items.iter().filter(|i| i.kind == kind).map(|i| i.count).sum()
+}
+
+#[test]
+fn rules_items_are_added_and_taken() {
+    let mut s = state();
+    let (_, e) = run(&mut s, "give_item", json!({"item":"gold","count":6})).unwrap();
+    assert_eq!(e, Some(GameEvent::ItemGained { item: "gold".into(), count: 6 }));
+    assert_eq!(count(&s, ItemKind::Gold), 10);
+    assert_eq!(s.character.items.len(), 6, "the same pile grows");
+    refused(&s, "take_item", json!({"item":"gold","count":11}));
+    run(&mut s, "take_item", json!({"item":"Gold","count":10})).unwrap();
+    assert!(s.character.items.iter().all(|i| i.kind != ItemKind::Gold));
+    refused(&s, "take_item", json!({"item":"gold","count":1}));
+    run(&mut s, "give_item", json!({"item":"gold","count":1})).unwrap();
+    assert_eq!(count(&s, ItemKind::Gold), 1);
+}
+
+#[test]
+fn item_amounts_and_names_are_limited() {
+    let s = state();
+    for (item, n) in [("gold", 51), ("gold", 0), ("javelin", 21), ("vorpal_sword", 1)] {
+        refused(&s, "give_item", json!({"item":item,"count":n}));
+    }
+    run(&mut state(), "give_item", json!({"item":"gold","count":50})).unwrap();
+    run(&mut state(), "give_item", json!({"item":"javelin","count":20})).unwrap();
+}
+
+#[test]
+fn story_items_have_a_name_and_no_rules() {
+    let mut s = state();
+    let key = json!({"name":"Paslı Anahtar","note":"Üstünde tilki kabartması var"});
+    run(&mut s, "give_story_item", key.clone()).unwrap();
+    assert_eq!(s.character.story_items[0].note, "Üstünde tilki kabartması var");
+    refused(&s, "give_story_item", key);
+    refused(&s, "give_story_item", json!({"name":" ","note":""}));
+    refused(&s, "give_story_item", json!({"name":"Gold","note":""}));
+    refused(&s, "take_item", json!({"item":"paslı anahtar","count":2}));
+    let (_, e) = run(&mut s, "take_item", json!({"item":"PASLI ANAHTAR","count":1})).unwrap();
+    assert_eq!(e, Some(GameEvent::ItemLost { item: "Paslı Anahtar".into(), count: 1 }));
+    assert!(s.character.story_items.is_empty());
+}
+
+#[test]
+fn records_keep_their_turn_and_can_be_settled() {
+    let mut s = state();
+    run(&mut s, "remember", json!({"kind":"promise","text":"Rıza'ya borcunu ödeyecek"})).unwrap();
+    run(&mut s, "remember", json!({"kind":"clue","text":"Depo kilitli"})).unwrap();
+    let first =
+        Fact {
+            id: 1, turn: 7, kind: FactKind::Promise, text: "Rıza'ya borcunu ödeyecek".into(), open: true
+        };
+    assert_eq!(s.facts[0], first);
+    assert_eq!(s.facts[1].id, 2);
+    refused(&s, "remember", json!({"kind":"rumour","text":"x"}));
+    refused(&s, "remember", json!({"kind":"clue","text":" "}));
+    run(&mut s, "settle", json!({"id":1})).unwrap();
+    assert!(!s.facts[0].open);
+    refused(&s, "settle", json!({"id":1}));
+    refused(&s, "settle", json!({"id":9}));
+}
+
+#[test]
+fn saves_from_the_first_plan_open() {
+    let mut old = serde_json::to_value(state()).unwrap();
+    for field in ["facts", "chapters", "summarized"] {
+        old.as_object_mut().unwrap().remove(field).expect(field);
+    }
+    old["character"].as_object_mut().unwrap().remove("story_items").unwrap();
+    assert_eq!(serde_json::from_value::<GameState>(old).unwrap(), state());
 }

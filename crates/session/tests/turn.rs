@@ -376,7 +376,7 @@ async fn a_refused_effect_holds_the_decision_back() {
     let r = results(&m.requests()[1]);
     assert_eq!(r.iter().map(|r| r.call_id.as_str()).collect::<Vec<_>>(), ["c0", "c1", "c2", "c3"]);
     assert_eq!(r.iter().map(|r| r.is_error).collect::<Vec<_>>(), [true, false, true, true]);
-    assert_eq!(o.state.scene.title, "A", "accepted effects stay queued");
+    assert_eq!(o.state.scene.title, "", "a refused decision takes its effects along");
 }
 
 #[tokio::test]
@@ -487,4 +487,60 @@ async fn the_decision_must_say_who_and_what_is_involved() {
         let r = results(&m.requests()[1]);
         assert!(r[0].is_error && r[0].content.contains(field), "{field}");
     }
+}
+
+#[tokio::test]
+async fn a_withdrawn_decision_leaves_nothing_behind() {
+    let death = |when| act("remember", when, json!({"kind":"death","text":"Muhafız öldü"}));
+    let bow = || resolve(json!({"uses_items":true,"items":["yay"]}));
+    for when in ["always", "success"] {
+        let m = Scripted::new(vec![
+            calls(vec![read("bag")]),
+            calls(vec![death(when), bow()]),
+            calls(vec![plain()]),
+            says("Yayın yok."),
+        ]);
+        let o = turn(&state(), &m).await.unwrap();
+        assert!(o.state.facts.is_empty(), "{when}");
+        assert!(results(&m.requests()[2])[1].content.contains("Nothing is queued"));
+    }
+}
+
+#[tokio::test]
+async fn a_repeated_decision_counts_once() {
+    let m = Scripted::new(vec![
+        calls(vec![read("bag")]),
+        calls(vec![gold("always"), check(40)]),
+        calls(vec![gold("always"), plain()]),
+        says("Tamam."),
+    ]);
+    assert_eq!(has_gold(&turn(&state(), &m).await.unwrap().state), 9);
+}
+
+#[tokio::test]
+async fn starting_over_brings_the_whole_budget_back() {
+    let mut s = state();
+    s.npcs.push(npc("Rıza"));
+    let mut many: Vec<_> = (0..13).map(|i| scene(&format!("S{i}"))).collect();
+    many.push(resolve(json!({"people":["Rıza"]})));
+    let m =
+        Scripted::new(vec![calls(many), calls(vec![scene("Kuyu")]), calls(vec![plain()]), says("Tamam.")]);
+    assert_eq!(turn(&s, &m).await.unwrap().state.scene.title, "Kuyu");
+}
+
+#[tokio::test]
+async fn endless_bad_decisions_end_the_turn() {
+    let m = Scripted::new((0..50).map(|_| calls(vec![check(40)])).collect());
+    assert_eq!(turn(&state(), &m).await, Err(TurnError::ToolLimit));
+    assert_eq!(m.requests().len(), 6);
+}
+
+#[tokio::test]
+async fn the_past_is_shown_in_full() {
+    let narration = format!("{} Rıza gemiyi sana söz verdi.", "Sis var. ".repeat(200));
+    let past = [PastTurn { player: "Selam".into(), narration }];
+    let look = ("read", json!({"topic":"past","query":"gemi sözü"}));
+    let m = Scripted::new(vec![calls(vec![look]), calls(vec![plain()]), says("Tamam.")]);
+    run_turn(&state(), &past, "x", 1, &m, &|_| {}).await.unwrap();
+    assert!(results(&m.requests()[1])[0].content.contains("söz verdi"));
 }

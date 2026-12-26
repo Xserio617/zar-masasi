@@ -340,3 +340,23 @@ async fn no_journal_edits_while_a_turn_runs() {
     model.gate.as_ref().unwrap().notify_one();
     let _ = turn.await.unwrap();
 }
+
+#[tokio::test]
+async fn a_running_turn_is_reported_when_reopened() {
+    let (f, id) = started();
+    let service = Arc::new(f.service);
+    let model = Arc::new(Fake {
+        answers: Mutex::new(vec![Err(AiError::Network)]),
+        gate: Some(Notify::new()),
+        ..Default::default()
+    });
+    assert!(!service.open(id).unwrap().running);
+    let (s, m) = (service.clone(), model.clone());
+    let turn = tokio::spawn(async move { s.play(id, "a", &*m, &|_| {}).await });
+    model.entered.notified().await;
+    let open = service.open(id).unwrap();
+    assert_eq!((open.running, open.pending_text.as_deref()), (true, Some("a")));
+    model.gate.as_ref().unwrap().notify_one();
+    let _ = turn.await.unwrap();
+    assert!(!service.open(id).unwrap().running);
+}

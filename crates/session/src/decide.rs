@@ -94,7 +94,7 @@ pub(crate) struct Decision {
 pub(crate) enum Step {
     Answer(String),
     Refused(String),
-    /// Refused, and the queue was emptied: it was made without knowing enough.
+    /// Refused, and the queue was emptied: the decision has to be made anew.
     StartOver(String),
     Done(Decision),
 }
@@ -246,11 +246,23 @@ impl<'a> Deciding<'a> {
         }
     }
 
+    /// A refused decision takes everything queued for it along. Otherwise what
+    /// the model took back would still happen.
     fn resolve(&mut self, call: &ToolCall, held: bool) -> Step {
-        let input: ResolveInput = match call.input.clone().and_then(parse) {
-            Ok(input) => input,
-            Err(e) => return Step::Refused(e),
-        };
+        self.decision(call, held).map_or_else(
+            |e| {
+                self.effects.clear();
+                self.outcomes = [self.start.clone(), self.start.clone()];
+                Step::StartOver(format!(
+                    "{e}\nNothing is queued any more. Send every effect that should still happen again, then resolve."
+                ))
+            },
+            Step::Done,
+        )
+    }
+
+    fn decision(&mut self, call: &ToolCall, held: bool) -> Result<Decision, String> {
+        let input: ResolveInput = parse(call.input.clone()?)?;
         let uses_items = input.uses_items || !input.items.is_empty();
         let mut needs: Vec<Need> =
             input.people.iter().filter_map(|p| self.person(p)).map(Need::Person).collect();
@@ -261,22 +273,13 @@ impl<'a> Deciding<'a> {
             needs.push(Need::Past);
             self.attempt.clone_from(&input.attempt);
         }
-        if let Err(e) = self.require(needs) {
-            self.effects.clear();
-            self.outcomes = [self.start.clone(), self.start.clone()];
-            return Step::StartOver(format!("{e} Nothing is queued any more; send the effects again."));
-        }
+        self.require(needs)?;
         if held {
-            return Step::Refused(
-                "something else in this reply was refused or read; look at those answers first, then call resolve again. \
-                 What was queued stays queued"
-                    .to_owned(),
+            return Err(
+                "something else in this reply was refused or read; look at those answers first".to_owned()
             );
         }
-        match self.check(input, uses_items) {
-            Ok(decision) => Step::Done(decision),
-            Err(e) => Step::Refused(format!("{e}. What was queued stays queued")),
-        }
+        self.check(input, uses_items)
     }
 
     fn check(&mut self, input: ResolveInput, uses_items: bool) -> Result<Decision, String> {

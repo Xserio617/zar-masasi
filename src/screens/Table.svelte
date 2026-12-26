@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { tick, untrack } from 'svelte'
+  import { onDestroy, tick } from 'svelte'
   import Events from '../lib/Events.svelte'
   import MapBoard from '../lib/MapBoard.svelte'
   import Sheet from '../lib/Sheet.svelte'
@@ -45,15 +45,29 @@
   const over = $derived(life === 'dead' && !live)
   const fresh = $derived(!turns.length && !live && !text && !failed)
 
-  openAdventure(untrack(() => id)).then(
-    (a) => {
+  /** Loads the adventure. A turn left running is waited for, not offered again. */
+  async function load() {
+    try {
+      const a = await openAdventure(id)
+      if (gone) return
       view = a.view
       turns = a.turns
-      text = a.pendingText ?? ''
+      live = a.running ? { player: a.pendingText ?? '', narration: '', events: [] } : undefined
+      text = a.running ? '' : (a.pendingText ?? '')
+      if (a.running) timer = setTimeout(load, 1000)
       follow(true)
-    },
-    (e) => (error = codeOf(e)),
-  )
+    } catch (e) {
+      error = codeOf(e)
+      live = undefined
+    }
+  }
+  let gone = false
+  let timer: ReturnType<typeof setTimeout> | undefined
+  onDestroy(() => {
+    gone = true
+    clearTimeout(timer)
+  })
+  load()
 
   /** Keeps the newest text in view, unless the player has scrolled up. */
   async function follow(always = false) {

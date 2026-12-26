@@ -4,7 +4,7 @@ import type { GameEvent, PlayedTurn } from '../../src/lib/api'
 import Table from '../../src/screens/Table.svelte'
 import { type Args, type Handlers, backend, fail, send, turn, view } from './helpers'
 
-const saved = (change = {}) => ({ view: view(), turns: [turn()], pendingText: null, ...change })
+const saved = (change = {}) => ({ view: view(), turns: [turn()], pendingText: null, running: false, ...change })
 async function open(handlers: Handlers, adventure: object = saved()) {
   const b = backend({ open_adventure: () => adventure, ...handlers })
   const r = render(Table, { lang: 'tr', id: 7, onhome: () => {} })
@@ -239,4 +239,17 @@ test('the journal waits while the DM is speaking', async () => {
   await write('Dinliyorum')
   await enter()
   expect((screen.getByRole('button', { name: 'Düzenle: Limana vardın.' }) as HTMLButtonElement).disabled).toBe(true)
+})
+
+test('a turn that is still running is waited for, not offered again', async () => {
+  const done = saved({ turns: [turn(), turn({ no: 2, player: 'Kapıyı aç', narration: 'Kapı açıldı.' })] })
+  const answers = [saved({ running: true, pendingText: 'Kapıyı aç' }), done]
+  const { count } = await open({ open_adventure: () => answers.shift() ?? done, take_turn: () => fail('network') })
+  expect(box().value).toBe('')
+  expect(story()).toContain('Kapıyı aç')
+  await write('Başka')
+  await enter()
+  expect(count('take_turn')).toBe(0)
+  await waitFor(() => expect(story()).toContain('Kapı açıldı.'), { timeout: 4000 })
+  expect(story().match(/Kapıyı aç/g)).toHaveLength(1)
 })

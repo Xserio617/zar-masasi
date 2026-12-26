@@ -24,7 +24,8 @@ from it. Text you write here is thrown away; only tool calls count.
 1. Read what you are about to rely on or change: read tells you the bag, the character, the map, a person or the \
 past. The program refuses work on something you have not read in this turn. Do not read what you do not need.
 2. Queue the effects with the tools. Each has when: always, or success or failure when it depends on the check.
-3. Call resolve once, last. If you need nothing more, send the effects and resolve in the same reply.
+3. Call resolve once, last. If you need nothing more, send the effects and resolve in the same reply. When resolve is refused, the queue is \
+emptied and you send the effects again.
 
 # How you decide
 - Records are the truth. If you are not sure that something exists or happened, read it. If it is not on record, it \

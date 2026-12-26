@@ -103,6 +103,8 @@ export interface SavedTurn {
   events: GameEvent[]
 }
 export interface OpenAdventure {
+  /** A turn is being played right now, with the pending text. */
+  running: boolean
   view: PlayerView
   turns: SavedTurn[]
   pendingText: string | null

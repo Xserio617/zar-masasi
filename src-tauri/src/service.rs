@@ -28,6 +28,8 @@ pub struct Setup {
 #[derive(Clone, Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct OpenAdventure {
+    /// A turn is being played right now, with the pending text.
+    pub running: bool,
     pub view: PlayerView,
     pub turns: Vec<SavedTurn>,
     pub pending_text: Option<String>,
@@ -152,8 +154,10 @@ impl Service {
     }
 
     pub fn open(&self, id: i64) -> Result<OpenAdventure, AppError> {
+        // Asked first: a turn that ends in between is then reported once too often, never missed.
+        let running = lock(&self.playing).contains(&id);
         let (state, turns, pending) = lock(&self.store).load(id)?;
-        Ok(OpenAdventure { view: state.player_view(), turns, pending_text: pending.map(|p| p.text) })
+        Ok(OpenAdventure { running, view: state.player_view(), turns, pending_text: pending.map(|p| p.text) })
     }
 
     fn start_playing(&self, id: i64) -> Result<Playing<'_>, AppError> {

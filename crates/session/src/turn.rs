@@ -9,6 +9,8 @@ use crate::{
 
 pub const MAX_INPUT_CHARS: usize = 4000;
 const MAX_TOOL_CALLS: usize = 12;
+/// How many refused decisions a turn survives. Each one brings a new budget.
+const MAX_RESTARTS: usize = 5;
 
 /// Sent while the turn is still running. A failed turn takes all of it back.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -105,7 +107,7 @@ async fn decide(
     let start = state.clone();
     let mut deciding = Deciding::new(&start, history, input);
     let mut request = prompt::decide(&start, history, input, note, &deciding.read_in_advance());
-    let (mut used, mut warned, mut reminded) = (0, false, false);
+    let (mut used, mut restarts, mut warned, mut reminded) = (0, 0, false, false);
     loop {
         let reply = model.reply(&request, &|_| {}).await?;
         state.usage += reply.usage.unwrap_or_default();
@@ -125,6 +127,7 @@ async fn decide(
         }
 
         let last_chance = warned;
+        let mut started_over = false;
         let mut results: Vec<Option<ToolResult>> = vec![None; calls.len()];
         // A decision counts only once everything next to it is known.
         let (last, first): (Vec<usize>, Vec<usize>) =
@@ -145,17 +148,20 @@ async fn decide(
                 Step::Answer(text) => (text, false),
                 Step::Refused(text) => (text, true),
                 Step::StartOver(text) => {
-                    used = 0;
+                    restarts += 1;
+                    if restarts > MAX_RESTARTS {
+                        return Err(TurnError::ToolLimit);
+                    }
+                    (used, warned, started_over) = (0, false, true);
                     (text, true)
                 }
             };
             held |= is_error;
             results[i] = Some(ToolResult { call_id: call.id.clone(), content, is_error });
         }
-        if last_chance {
+        if last_chance && !started_over {
             return Err(TurnError::ToolLimit);
         }
-        warned |= used >= 2 * MAX_TOOL_CALLS;
         deciding.next_reply();
         request.items.push(Item::Assistant(reply.message));
         request.items.push(Item::ToolResults(results.into_iter().flatten().collect()));

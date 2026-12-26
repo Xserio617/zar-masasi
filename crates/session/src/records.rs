@@ -7,7 +7,6 @@ use zar_rules::{Ability, Character, Life};
 use crate::{GameState, Ground, Map, Npc, PastTurn, state::fold};
 
 const FOUND_TURNS: usize = 3;
-const FOUND_CHARS: usize = 700;
 
 pub(crate) fn condition(c: &Character) -> &'static str {
     match c.life {
@@ -115,8 +114,7 @@ pub(crate) fn past(state: &GameState, history: &[PastTurn], query: &str) -> Stri
     found.sort_unstable_by(|a, b| b.cmp(a));
     for (_, i) in found.into_iter().take(FOUND_TURNS) {
         let t = &history[i];
-        let text: String = t.narration.chars().take(FOUND_CHARS).collect();
-        out.push(format!("Turn {}. Player: {}\nDM: {text}", i + 1, t.player));
+        out.push(format!("Turn {}. Player: {}\nDM: {}", i + 1, t.player, t.narration));
     }
     if out.is_empty() {
         return "Nothing in the past matches. It did not happen on record, so do not claim that it did."

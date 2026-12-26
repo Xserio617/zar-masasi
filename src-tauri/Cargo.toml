@@ -1,0 +1,32 @@
+[package]
+name = "zar-app"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[[bin]]
+name = "zar-masasi"
+path = "src/main.rs"
+
+[lib]
+name = "zar_app"
+
+[build-dependencies]
+tauri-build = { version = "2.8.1", features = [] }
+
+[dependencies]
+keyring = "4.2.0"
+rand = "0.10.5"
+serde.workspace = true
+tauri = { version = "2.13.1", features = [] }
+url = "2"
+zar-ai.workspace = true
+zar-rules.workspace = true
+zar-session.workspace = true
+zar-storage.workspace = true
+
+[dev-dependencies]
+async-trait.workspace = true
+serde_json.workspace = true
+tempfile = "3.27.0"
+tokio = { workspace = true, features = ["macros", "rt-multi-thread", "sync"] }

@@ -1,0 +1,234 @@
+use std::{
+    collections::HashMap,
+    fs,
+    sync::{Arc, Mutex},
+};
+
+use async_trait::async_trait;
+use serde_json::json;
+use tempfile::TempDir;
+use tokio::sync::Notify;
+use zar_ai::*;
+use zar_app::{keys::*, service::*};
+use zar_session::{GameEvent, Lang};
+use zar_storage::{ProviderKind, Settings, Store};
+
+const KEY: &str = "sk-TESTSECRET-0123456789";
+
+#[derive(Clone, Default)]
+struct Memory(Arc<Mutex<HashMap<String, String>>>);
+impl KeyVault for Memory {
+    fn get(&self, account: &str) -> Result<Option<String>, AppError> {
+        Ok(self.0.lock().unwrap().get(account).cloned())
+    }
+    fn set(&self, account: &str, key: &str) -> Result<(), AppError> {
+        self.0.lock().unwrap().insert(account.into(), key.into());
+        Ok(())
+    }
+}
+
+struct Fixture {
+    dir: TempDir,
+    vault: Memory,
+    service: Service,
+}
+fn fixture() -> Fixture {
+    let dir = TempDir::new().unwrap();
+    let vault = Memory::default();
+    let store = Store::open(&dir.path().join("t.db")).unwrap();
+    Fixture { service: Service::new(store, Box::new(vault.clone())), dir, vault }
+}
+fn settings(provider: ProviderKind, base_url: &str) -> Settings {
+    Settings { provider, base_url: base_url.into(), model: "m".into(), lang: Lang::Tr }
+}
+fn anthropic() -> Settings {
+    settings(ProviderKind::Anthropic, "")
+}
+fn router(url: &str) -> Settings {
+    settings(ProviderKind::OpenaiCompat, url)
+}
+fn code<T>(r: Result<T, AppError>) -> &'static str {
+    r.err().expect("should fail").code
+}
+
+/// Answers from a script; waits for `gate` first when there is one.
+#[derive(Default)]
+struct Fake {
+    answers: Mutex<Vec<Result<Reply, AiError>>>,
+    asked: Mutex<usize>,
+    entered: Notify,
+    gate: Option<Notify>,
+}
+#[async_trait]
+impl Model for Fake {
+    async fn reply(&self, _: &Request, on_text: &(dyn Fn(&str) + Send + Sync)) -> Result<Reply, AiError> {
+        *self.asked.lock().unwrap() += 1;
+        self.entered.notify_one();
+        if let Some(gate) = &self.gate {
+            gate.notified().await;
+        }
+        let a = self.answers.lock().unwrap().remove(0);
+        if let Ok(a) = &a {
+            on_text(&a.message.text);
+        }
+        a
+    }
+}
+fn says(text: &str) -> Result<Reply, AiError> {
+    let message = AssistantMessage { text: text.into(), tool_calls: vec![], raw: json!([]) };
+    Ok(Reply { message, stop: Stop::End, usage: None })
+}
+fn checks() -> Result<Reply, AiError> {
+    let input = json!({"reason":"x","ability":"wis","dc":10,"mode":"normal"});
+    let call = ToolCall { id: "1".into(), name: "ability_check".into(), input: Ok(input) };
+    let message = AssistantMessage { text: String::new(), tool_calls: vec![call], raw: json!([]) };
+    Ok(Reply { message, stop: Stop::ToolUse, usage: None })
+}
+fn fake(answers: Vec<Result<Reply, AiError>>) -> Fake {
+    Fake { answers: Mutex::new(answers), ..Default::default() }
+}
+
+#[test]
+fn account_is_bound_to_origin() {
+    assert_eq!(account(&anthropic()).unwrap(), "anthropic:https://api.anthropic.com");
+    assert_eq!(
+        account(&router("https://openrouter.ai/api/v1")).unwrap(),
+        "openai_compat:https://openrouter.ai"
+    );
+    assert_eq!(
+        account(&router("http://localhost:11434/v1")).unwrap(),
+        "openai_compat:http://localhost:11434"
+    );
+    assert_ne!(account(&router("https://a.com")).unwrap(), account(&router("https://b.com")).unwrap());
+    assert_eq!(code(account(&router("nonsense"))), "insecure_url");
+}
+
+#[test]
+fn key_stays_in_the_vault() {
+    let f = fixture();
+    f.service.save_setup(anthropic(), Some(format!(" {KEY}\n"))).unwrap();
+    assert_eq!(f.vault.0.lock().unwrap()["anthropic:https://api.anthropic.com"], KEY);
+    let setup = f.service.setup().unwrap();
+    assert!(setup.has_key);
+    assert!(!serde_json::to_string(&setup).unwrap().contains("TESTSECRET"));
+    f.service.create("Sis", "Liman", "Ada").unwrap();
+    let mut files = 0;
+    for file in fs::read_dir(f.dir.path()).unwrap() {
+        let bytes = fs::read(file.unwrap().path()).unwrap_or_default();
+        assert!(!bytes.windows(10).any(|w| w == &KEY.as_bytes()[..10]));
+        files += 1;
+    }
+    assert!(files >= 2, "the write-ahead log is checked too");
+}
+
+#[test]
+fn saving_without_a_key_keeps_the_old_one() {
+    let f = fixture();
+    assert!(f.service.setup().unwrap().settings.is_none());
+    f.service.save_setup(anthropic(), Some(KEY.into())).unwrap();
+    f.service.save_setup(anthropic(), Some("  ".into())).unwrap();
+    f.service.save_setup(anthropic(), None).unwrap();
+    assert!(f.service.setup().unwrap().has_key);
+    f.service.save_setup(router("https://other.example/v1"), None).unwrap();
+    assert!(!f.service.setup().unwrap().has_key, "a new address starts without a key");
+}
+
+#[test]
+fn setup_problems_have_codes() {
+    let f = fixture();
+    let model = |s: Settings, k: Option<String>| f.service.model(&s, k).map(|_| ());
+    assert_eq!(code(model(anthropic(), None)), "missing_key");
+    assert!(model(anthropic(), Some(KEY.into())).is_ok());
+    assert!(model(router("http://localhost:11434/v1"), None).is_ok());
+    assert_eq!(code(model(router("http://example.com"), None)), "insecure_url");
+    let mut blank = anthropic();
+    blank.model = " ".into();
+    assert_eq!(code(f.service.save_setup(blank, None)), "missing_model");
+    assert_eq!(code(f.service.saved_model().map(|_| ())), "missing_setup");
+}
+
+#[test]
+fn new_adventure_uses_the_saved_language() {
+    let f = fixture();
+    assert_eq!(code(f.service.create("A", "", "Ada")), "missing_setup");
+    f.service.save_setup(anthropic(), None).unwrap();
+    for (title, name) in [(" ", "Ada"), ("A", " ")] {
+        assert_eq!(code(f.service.create(title, "", name)), "empty_input");
+    }
+    let id = f.service.create(" Sis ", "", " Ada ").unwrap();
+    assert_eq!(f.service.list().unwrap()[0].title, "Sis");
+    assert_eq!(f.service.open(id).unwrap().view.character.name, "Ada");
+}
+
+fn started() -> (Fixture, i64) {
+    let f = fixture();
+    f.service.save_setup(anthropic(), None).unwrap();
+    let id = f.service.create("Sis", "Liman", "Ada").unwrap();
+    (f, id)
+}
+
+#[tokio::test]
+async fn play_commits() {
+    let (f, id) = started();
+    let played = f.service.play(id, " Bak ", &fake(vec![says("Sis var.")]), &|_| {}).await.unwrap();
+    assert_eq!((played.turn.no, played.turn.player.as_str()), (1, "Bak"));
+    let open = f.service.open(id).unwrap();
+    assert_eq!(open.turns, [played.turn]);
+    assert_eq!(open.pending_text, None);
+}
+
+#[tokio::test]
+async fn failed_play_keeps_state_and_pending_text() {
+    let (f, id) = started();
+    let r = f.service.play(id, "Bak", &fake(vec![Err(AiError::Network)]), &|_| {}).await;
+    assert_eq!(code(r), "network");
+    let open = f.service.open(id).unwrap();
+    assert!(open.turns.is_empty());
+    assert_eq!(open.pending_text.as_deref(), Some("Bak"));
+}
+
+#[tokio::test]
+async fn unusable_text_does_not_replace_pending_text() {
+    let (f, id) = started();
+    let _ = f.service.play(id, "Bak", &fake(vec![Err(AiError::Network)]), &|_| {}).await;
+    assert_eq!(code(f.service.play(id, "  ", &fake(vec![]), &|_| {}).await), "empty_input");
+    assert_eq!(f.service.open(id).unwrap().pending_text.as_deref(), Some("Bak"));
+}
+
+#[tokio::test]
+async fn retry_after_failure_rolls_the_same() {
+    let (f, id) = started();
+    let rolls = Mutex::new(vec![]);
+    let keep = |e: LiveMessage| {
+        if let LiveMessage::Game { event: GameEvent::Check { result, .. } } = e {
+            rolls.lock().unwrap().push(result.kept);
+        }
+    };
+    for _ in 0..5 {
+        let _ = f.service.play(id, "a", &fake(vec![checks(), Err(AiError::Network)]), &keep).await;
+    }
+    f.service.play(id, "b", &fake(vec![checks(), says("Tamam.")]), &keep).await.unwrap();
+    let rolls = rolls.into_inner().unwrap();
+    assert_eq!(rolls.len(), 6);
+    assert!(rolls.iter().all(|r| *r == rolls[0]), "{rolls:?}");
+}
+
+#[tokio::test]
+async fn second_play_while_running_is_rejected() {
+    let (f, id) = started();
+    let service = Arc::new(f.service);
+    let model = Arc::new(Fake {
+        answers: Mutex::new(vec![Err(AiError::Network), says("Tamam.")]),
+        gate: Some(Notify::new()),
+        ..Default::default()
+    });
+    let (s, m) = (service.clone(), model.clone());
+    let first = tokio::spawn(async move { s.play(id, "a", &*m, &|_| {}).await });
+    model.entered.notified().await;
+    assert_eq!(code(service.play(id, "a", &*model, &|_| {}).await), "turn_in_progress");
+    assert_eq!(*model.asked.lock().unwrap(), 1);
+    model.gate.as_ref().unwrap().notify_one();
+    assert_eq!(code(first.await.unwrap()), "network");
+    model.gate.as_ref().unwrap().notify_one();
+    service.play(id, "a", &*model, &|_| {}).await.expect("the lock is released after a failure");
+}

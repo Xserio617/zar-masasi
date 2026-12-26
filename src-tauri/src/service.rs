@@ -1,0 +1,194 @@
+//! Everything the interface can ask for, without Tauri.
+
+use std::{
+    collections::HashSet,
+    sync::{Mutex, MutexGuard, PoisonError},
+};
+
+use serde::Serialize;
+use zar_ai::{Anthropic, Model, OpenAiCompat, Probe, probe};
+use zar_rules::Character;
+use zar_session::{GameEvent, GameState, LiveEvent, PastTurn, PlayerView, check_input, run_turn};
+use zar_storage::{AdventureInfo, ProviderKind, SavedTurn, Settings, Store};
+
+use crate::{
+    error::AppError,
+    keys::{ANTHROPIC_URL, KeyVault, account},
+};
+
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Setup {
+    pub settings: Option<Settings>,
+    pub has_key: bool,
+}
+
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct OpenAdventure {
+    pub view: PlayerView,
+    pub turns: Vec<SavedTurn>,
+    pub pending_text: Option<String>,
+}
+
+#[derive(Clone, Debug, Serialize)]
+pub struct PlayedTurn {
+    pub view: PlayerView,
+    pub turn: SavedTurn,
+}
+
+#[derive(Clone, Debug, Serialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum LiveMessage {
+    Text { text: String },
+    Game { event: GameEvent },
+}
+
+pub struct Service {
+    store: Mutex<Store>,
+    vault: Box<dyn KeyVault>,
+    playing: Mutex<HashSet<i64>>,
+}
+
+fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
+    m.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// Marks an adventure as being played until dropped.
+struct Playing<'a>(&'a Mutex<HashSet<i64>>, i64);
+
+impl Drop for Playing<'_> {
+    fn drop(&mut self) {
+        lock(self.0).remove(&self.1);
+    }
+}
+
+fn clean(key: Option<String>) -> Option<String> {
+    key.map(|k| k.trim().to_owned()).filter(|k| !k.is_empty())
+}
+
+fn filled(text: &str) -> Result<&str, AppError> {
+    match text.trim() {
+        "" => Err(AppError::new("empty_input")),
+        text => Ok(text),
+    }
+}
+
+impl Service {
+    pub fn new(store: Store, vault: Box<dyn KeyVault>) -> Self {
+        Self { store: Mutex::new(store), vault, playing: Mutex::default() }
+    }
+
+    pub fn setup(&self) -> Result<Setup, AppError> {
+        let settings = lock(&self.store).settings()?;
+        let has_key = match &settings {
+            Some(s) => self.vault.get(&account(s)?)?.is_some(),
+            None => false,
+        };
+        Ok(Setup { settings, has_key })
+    }
+
+    /// Saves the connection. No key means the stored one stays.
+    pub fn save_setup(&self, settings: Settings, key: Option<String>) -> Result<(), AppError> {
+        let key = clean(key);
+        match self.model(&settings, key.clone()) {
+            // Saving first and adding the key later is fine.
+            Err(e) if e.code != "missing_key" => return Err(e),
+            _ => {}
+        }
+        if let Some(key) = key {
+            self.vault.set(&account(&settings)?, &key)?;
+        }
+        Ok(lock(&self.store).save_settings(&settings)?)
+    }
+
+    pub fn model(&self, s: &Settings, key: Option<String>) -> Result<Box<dyn Model>, AppError> {
+        let model = s.model.trim();
+        if model.is_empty() {
+            return Err(AppError::new("missing_model"));
+        }
+        let key = match clean(key) {
+            Some(key) => Some(key),
+            None => self.vault.get(&account(s)?)?,
+        };
+        Ok(match s.provider {
+            ProviderKind::Anthropic => {
+                let key = key.ok_or(AppError::new("missing_key"))?;
+                Box::new(Anthropic::new(ANTHROPIC_URL, &key, model)?)
+            }
+            ProviderKind::OpenaiCompat => Box::new(OpenAiCompat::new(&s.base_url, key.as_deref(), model)?),
+        })
+    }
+
+    pub fn saved_model(&self) -> Result<Box<dyn Model>, AppError> {
+        let settings = lock(&self.store).settings()?.ok_or(AppError::new("missing_setup"))?;
+        self.model(&settings, None)
+    }
+
+    pub async fn test(&self, s: &Settings, key: Option<String>) -> Result<&'static str, AppError> {
+        let model = self.model(s, key)?;
+        Ok(match probe(&*model).await? {
+            Probe::Ready => "ready",
+            Probe::NoToolSupport => "no_tool_support",
+        })
+    }
+
+    pub fn list(&self) -> Result<Vec<AdventureInfo>, AppError> {
+        Ok(lock(&self.store).list()?)
+    }
+
+    pub fn create(&self, title: &str, premise: &str, character: &str) -> Result<i64, AppError> {
+        let mut store = lock(&self.store);
+        let settings = store.settings()?.ok_or(AppError::new("missing_setup"))?;
+        let (title, name) = (filled(title)?, filled(character)?);
+        let state = GameState::new(settings.lang, premise.trim(), Character::starter(name));
+        Ok(store.create(title, &state)?)
+    }
+
+    pub fn open(&self, id: i64) -> Result<OpenAdventure, AppError> {
+        let (state, turns, pending) = lock(&self.store).load(id)?;
+        Ok(OpenAdventure { view: state.player_view(), turns, pending_text: pending.map(|p| p.text) })
+    }
+
+    pub async fn play(
+        &self,
+        id: i64,
+        text: &str,
+        model: &dyn Model,
+        on_event: &(dyn Fn(LiveMessage) + Send + Sync),
+    ) -> Result<PlayedTurn, AppError> {
+        if !lock(&self.playing).insert(id) {
+            return Err(AppError::new("turn_in_progress"));
+        }
+        let _playing = Playing(&self.playing, id);
+
+        let (state, turns, seed) = {
+            let mut store = lock(&self.store);
+            let (state, turns, _) = store.load(id)?;
+            let text = check_input(&state, text)?;
+            let seed = store.begin_turn(id, text, rand::random())?;
+            (state, turns, seed)
+        };
+        let text = text.trim();
+        let no = turns.last().map_or(0, |t| t.no) + 1;
+        let history: Vec<PastTurn> =
+            turns.into_iter().map(|t| PastTurn { player: t.player, narration: t.narration }).collect();
+        let outcome = run_turn(&state, &history, text, seed, model, &|e| {
+            on_event(match e {
+                LiveEvent::Text(text) => LiveMessage::Text { text },
+                LiveEvent::Game(event) => LiveMessage::Game { event },
+            });
+        })
+        .await?;
+        lock(&self.store).commit_turn(id, text, &outcome)?;
+        Ok(PlayedTurn {
+            view: outcome.state.player_view(),
+            turn: SavedTurn {
+                no,
+                player: text.to_owned(),
+                narration: outcome.narration,
+                events: outcome.events,
+            },
+        })
+    }
+}

@@ -65,6 +65,20 @@ fn open_turn(state: &mut GameState, dice: &mut Dice) -> (Option<String>, Option<
     }
 }
 
+/// Checks that a turn can start and returns the text to play.
+pub fn check_input<'a>(state: &GameState, input: &'a str) -> Result<&'a str, TurnError> {
+    let input = input.trim();
+    if input.is_empty() {
+        Err(TurnError::EmptyInput)
+    } else if input.chars().count() > MAX_INPUT_CHARS {
+        Err(TurnError::InputTooLong)
+    } else if state.character.life == Life::Dead {
+        Err(TurnError::CharacterDead)
+    } else {
+        Ok(input)
+    }
+}
+
 /// Plays a turn on a copy of the state. The same seed gives the same dice, so
 /// a retry after a failure cannot improve a roll.
 pub async fn run_turn(
@@ -75,17 +89,7 @@ pub async fn run_turn(
     model: &dyn Model,
     on_event: &(dyn Fn(LiveEvent) + Send + Sync),
 ) -> Result<TurnOutcome, TurnError> {
-    let input = input.trim();
-    if input.is_empty() {
-        return Err(TurnError::EmptyInput);
-    }
-    if input.chars().count() > MAX_INPUT_CHARS {
-        return Err(TurnError::InputTooLong);
-    }
-    if state.character.life == Life::Dead {
-        return Err(TurnError::CharacterDead);
-    }
-
+    let input = check_input(state, input)?;
     let mut state = state.clone();
     let mut dice = Dice::from_seed(seed);
     let mut events = vec![];

@@ -9,4 +9,4 @@ mod turn;
 mod tests;
 
 pub use state::{GameEvent, GameState, Lang, Npc, PastTurn, PlayerView, Scene, Secret};
-pub use turn::{LiveEvent, MAX_INPUT_CHARS, TurnError, TurnOutcome, run_turn};
+pub use turn::{LiveEvent, MAX_INPUT_CHARS, TurnError, TurnOutcome, check_input, run_turn};

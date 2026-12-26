@@ -1,7 +1,7 @@
 import { Channel, invoke } from '@tauri-apps/api/core'
 
 export type Lang = 'tr' | 'en'
-export type Provider = 'anthropic' | 'openai_compat'
+export type Provider = 'deepseek' | 'anthropic' | 'openai_compat'
 export type Ability = 'str' | 'dex' | 'con' | 'int' | 'wis' | 'cha'
 export type RollMode = 'normal' | 'advantage' | 'disadvantage'
 export type Life = 'awake' | 'stable' | 'dead' | { dying: { successes: number; failures: number } }
@@ -35,6 +35,7 @@ export interface Character {
   ac: number
   life: Life
   items: { kind: string; count: number }[]
+  story_items: { name: string; note: string }[]
 }
 export interface Spot {
   x: number
@@ -54,11 +55,30 @@ export interface MapView {
   people: (Spot & { name: string; alive: boolean })[]
   reach: Spot[]
 }
+/** Something the DM must not forget. Closed ones are over. */
+export interface Fact {
+  id: number
+  turn: number
+  kind: string
+  text: string
+  open: boolean
+}
+/** Stands in for the turns up to `last_turn`, which the DM no longer reads. */
+export interface Chapter {
+  last_turn: number
+  text: string
+}
+/** A null text deletes the entry. */
+export type JournalEdit =
+  | { target: 'fact'; id: number; text: string | null }
+  | { target: 'chapter'; last_turn: number; text: string | null }
 export interface PlayerView {
   character: Character
   scene: { title: string; description: string }
   npcs: { name: string; place: string; attitude: string; note: string; alive: boolean }[]
   revealed: string[]
+  facts: Fact[]
+  chapters: Chapter[]
   map: MapView | null
   usage: { input_tokens: number; output_tokens: number }
 }
@@ -74,6 +94,7 @@ export type GameEvent =
   | { type: 'death_save'; roll: number }
   | { type: 'npc_changed' | 'map_drawn'; name: string }
   | { type: 'scene_changed'; title: string }
+  | { type: 'item_gained' | 'item_lost'; item: string; count: number }
   | { type: 'secret_revealed'; text: string }
 export interface SavedTurn {
   no: number
@@ -117,6 +138,7 @@ export const createAdventure = (title: string, premise: string, characterName: s
   call<number>('create_adventure', { title, premise, characterName })
 export const openAdventure = (id: number) => call<OpenAdventure>('open_adventure', { id })
 export const moveTo = (id: number, x: number, y: number) => call<PlayerView>('move_to', { id, x, y })
+export const editJournal = (id: number, edit: JournalEdit) => call<PlayerView>('edit_journal', { id, edit })
 export function takeTurn(id: number, text: string, onmessage: (m: LiveMessage) => void) {
   const channel = new Channel<LiveMessage>()
   channel.onmessage = onmessage

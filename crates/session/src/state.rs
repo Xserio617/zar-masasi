@@ -2,7 +2,7 @@ use serde::{Deserialize, Serialize};
 use zar_ai::Usage;
 use zar_rules::{Character, CheckRequest, CheckResult, Life};
 
-use crate::{Map, MapView, MoveError, Spot};
+use crate::{MAX_INPUT_CHARS, Map, MapView, MoveError, Spot};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -58,6 +58,24 @@ pub struct Chapter {
     pub text: String,
 }
 
+/// A correction by the player. Without a text the entry is deleted.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+#[serde(tag = "target", rename_all = "snake_case", deny_unknown_fields)]
+pub enum JournalEdit {
+    Fact { id: u32, text: Option<String> },
+    Chapter { last_turn: u32, text: Option<String> },
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, thiserror::Error)]
+pub enum EditError {
+    #[error("there is no such entry")]
+    NotFound,
+    #[error("the text is empty")]
+    Empty,
+    #[error("the text is too long")]
+    TooLong,
+}
+
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Scene {
     pub title: String,
@@ -91,6 +109,8 @@ pub struct PlayerView {
     pub scene: Scene,
     pub npcs: Vec<Npc>,
     pub revealed: Vec<String>,
+    pub facts: Vec<Fact>,
+    pub chapters: Vec<Chapter>,
     pub map: Option<MapView>,
     pub usage: Usage,
 }
@@ -118,8 +138,40 @@ impl GameState {
             scene: self.scene.clone(),
             npcs: self.npcs.clone(),
             revealed: self.secrets.iter().filter(|s| s.revealed).map(|s| s.text.clone()).collect(),
+            facts: self.facts.clone(),
+            chapters: self.chapters.clone(),
             map: self.map.as_ref().map(|m| m.view(|name| self.is_alive(name))),
             usage: self.usage,
+        }
+    }
+
+    /// Corrects or deletes an entry of the journal, outside a turn.
+    pub fn edit_journal(&mut self, edit: JournalEdit) -> Result<(), EditError> {
+        let (JournalEdit::Fact { text, .. } | JournalEdit::Chapter { text, .. }) = &edit;
+        let text = text.as_deref().map(str::trim);
+        match text {
+            Some("") => return Err(EditError::Empty),
+            Some(text) if text.chars().count() > MAX_INPUT_CHARS => return Err(EditError::TooLong),
+            _ => {}
+        }
+        fn change<T>(
+            entries: &mut Vec<T>,
+            is_it: impl Fn(&T) -> bool,
+            text: Option<&str>,
+            field: impl Fn(&mut T) -> &mut String,
+        ) -> Result<(), EditError> {
+            let at = entries.iter().position(is_it).ok_or(EditError::NotFound)?;
+            match text {
+                Some(text) => *field(&mut entries[at]) = text.to_owned(),
+                None => drop(entries.remove(at)),
+            }
+            Ok(())
+        }
+        match &edit {
+            JournalEdit::Fact { id, .. } => change(&mut self.facts, |f| f.id == *id, text, |f| &mut f.text),
+            JournalEdit::Chapter { last_turn, .. } => {
+                change(&mut self.chapters, |c| c.last_turn == *last_turn, text, |c| &mut c.text)
+            }
         }
     }
 

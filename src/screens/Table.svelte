@@ -5,11 +5,13 @@
   import Sheet from '../lib/Sheet.svelte'
   import {
     type GameEvent,
+    type JournalEdit,
     type Lang,
     type PlayerView,
     type SavedTurn,
     type Spot,
     codeOf,
+    editJournal,
     moveTo,
     openAdventure,
     takeTurn,
@@ -96,6 +98,18 @@
       error = codeOf(e)
     }
     walking = false
+  }
+
+  /** Resolves to whether the change was saved. */
+  async function edit(change: JournalEdit) {
+    error = ''
+    try {
+      view = await editJournal(id, change)
+      return true
+    } catch (e) {
+      error = codeOf(e)
+      return false
+    }
   }
 
   function key(e: KeyboardEvent) {
@@ -185,7 +199,7 @@
       {:else}
         <p class="nomap">{t(lang, 'map.none')}</p>
       {/if}
-      <Sheet {lang} {view} />
+      <Sheet {lang} {view} busy={!!live || walking} onedit={edit} />
     </aside>
   </div>
 {/if}

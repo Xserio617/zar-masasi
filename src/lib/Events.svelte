@@ -11,6 +11,11 @@
     if (request.mode === 'normal') return `${what}: d20 ${sum}`
     return `${what}: d20 ${result.rolls.join(' | ')} (${t(lang, `roll.${request.mode}`)}), ${sum}`
   }
+
+  function thing(e: { item: string; count: number }) {
+    const name = label(lang, 'tile', e.item)
+    return e.count > 1 ? `${e.count} ${name}` : name
+  }
 </script>
 
 {#snippet tray(die: number, title: string, note: string)}
@@ -37,6 +42,8 @@
     <p class={['note', { hurt: e.type === 'damage' }]}>
       <b>{t(lang, `roll.${e.type}`, { total: e.total })}</b> ({e.rolls.join(' + ')}). {e.reason}
     </p>
+  {:else if e.type === 'item_gained' || e.type === 'item_lost'}
+    <p class="note"><b>{t(lang, `table.${e.type}`)}</b> {thing(e)}</p>
   {:else if e.type === 'secret_revealed'}
     <p class="note"><b>{t(lang, 'table.learned')}</b> {e.text}</p>
   {/if}

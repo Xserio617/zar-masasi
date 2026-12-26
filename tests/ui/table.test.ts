@@ -174,3 +174,69 @@ test('an adventure that cannot be opened offers the way back', async () => {
   expect(await screen.findByRole('alert')).toBeTruthy()
   expect(screen.getByRole('button', { name: 'Maceralara dön' })).toBeTruthy()
 })
+
+const tab = (name: string) => fireEvent.click(screen.getByRole('tab', { name }))
+const press = (name: string | RegExp) => fireEvent.click(screen.getByRole('button', { name }))
+
+test('story items are in the bag with their note', async () => {
+  await open({})
+  const panel = screen.getByRole('tabpanel').textContent!
+  expect(panel).toContain('Paslı Anahtar')
+  expect(panel).toContain('Üstünde tilki var')
+})
+
+test('found and lost items are told', async () => {
+  const events: GameEvent[] = [
+    { type: 'item_gained', item: 'gold', count: 5 },
+    { type: 'item_lost', item: 'Paslı Anahtar', count: 1 },
+  ]
+  await open({}, saved({ turns: [turn({ events })] }))
+  expect(story()).toContain('Çantana girdi: 5 Altın')
+  expect(story()).toContain('Çantandan çıktı: Paslı Anahtar')
+})
+
+test('the journal shows records and chapters', async () => {
+  await open({})
+  await tab('Günlük')
+  const panel = screen.getByRole('tabpanel').textContent!
+  expect(panel).toContain("Rıza'ya söz verdin")
+  expect(panel).toMatch(/Fener yandı.*kapandı/)
+  expect(panel).toMatch(/Limana vardın.*30\. tura kadar/)
+})
+
+test('a record can be corrected and deleted', async () => {
+  const after = view({ facts: [{ id: 1, turn: 5, kind: 'promise', text: 'Söz yok', open: true }] })
+  const { calls, count } = await open({ edit_journal: () => after })
+  await tab('Günlük')
+  await press("Düzenle: Rıza'ya söz verdin")
+  await fireEvent.input(screen.getByLabelText('Kayıt'), { target: { value: 'Söz yok' } })
+  await press('Kaydet')
+  expect(calls.at(-1)).toMatchObject({ args: { id: 7, edit: { target: 'fact', id: 1, text: 'Söz yok' } } })
+  await waitFor(() => expect(screen.queryByLabelText('Kayıt')).toBeNull())
+  expect(screen.getByRole('tabpanel').textContent).toContain('Söz yok')
+  await press('Düzenle: Limana vardın.')
+  await press('Vazgeç')
+  expect(count('edit_journal')).toBe(1)
+  await press('Düzenle: Limana vardın.')
+  await press('Sil')
+  expect(calls.at(-1)).toMatchObject({ args: { edit: { target: 'chapter', last_turn: 30, text: null } } })
+})
+
+test('a failed correction keeps the text', async () => {
+  await open({ edit_journal: () => fail('storage') })
+  await tab('Günlük')
+  await press("Düzenle: Rıza'ya söz verdin")
+  await fireEvent.input(screen.getByLabelText('Kayıt'), { target: { value: 'Yeni' } })
+  await press('Kaydet')
+  expect(await screen.findByRole('alert')).toBeTruthy()
+  expect((screen.getByLabelText('Kayıt') as HTMLTextAreaElement).value).toBe('Yeni')
+})
+
+test('the journal waits while the DM is speaking', async () => {
+  const p = pending()
+  await open({ take_turn: p.take_turn })
+  await tab('Günlük')
+  await write('Dinliyorum')
+  await enter()
+  expect((screen.getByRole('button', { name: 'Düzenle: Limana vardın.' }) as HTMLButtonElement).disabled).toBe(true)
+})

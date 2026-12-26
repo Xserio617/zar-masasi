@@ -210,3 +210,30 @@ fn saves_from_the_first_plan_open() {
     old["character"].as_object_mut().unwrap().remove("story_items").unwrap();
     assert_eq!(serde_json::from_value::<GameState>(old).unwrap(), state());
 }
+
+#[test]
+fn the_player_can_correct_the_journal() {
+    use crate::{Chapter, EditError, JournalEdit};
+    let mut s = state();
+    run(&mut s, "remember", json!({"kind":"clue","text":"Depo boş"})).unwrap();
+    s.chapters =
+        vec![Chapter { last_turn: 30, text: "Bir".into() }, Chapter { last_turn: 60, text: "İki".into() }];
+    s.summarized = 60;
+    run(&mut s, "record_secret", json!({"text":"Kaptan hain"})).unwrap();
+    let v = s.player_view();
+    assert_eq!((v.facts, v.chapters), (s.facts.clone(), s.chapters.clone()));
+
+    let mut edit = |json: Value| s.edit_journal(serde_json::from_value::<JournalEdit>(json).unwrap());
+    edit(json!({"target":"fact","id":1,"text":" Depo dolu "})).unwrap();
+    edit(json!({"target":"chapter","last_turn":30,"text":"Düzeltildi"})).unwrap();
+    edit(json!({"target":"chapter","last_turn":60,"text":null})).unwrap();
+    assert_eq!(edit(json!({"target":"fact","id":1,"text":" "})), Err(EditError::Empty));
+    assert_eq!(edit(json!({"target":"fact","id":1,"text":"ı".repeat(4001)})), Err(EditError::TooLong));
+    assert_eq!(edit(json!({"target":"fact","id":9,"text":null})), Err(EditError::NotFound));
+    assert_eq!(edit(json!({"target":"chapter","last_turn":31,"text":"x"})), Err(EditError::NotFound));
+    assert_eq!(s.facts[0].text, "Depo dolu");
+    assert_eq!(s.chapters, [Chapter { last_turn: 30, text: "Düzeltildi".into() }]);
+    assert_eq!(s.summarized, 60);
+    s.edit_journal(JournalEdit::Fact { id: 1, text: None }).unwrap();
+    assert!(s.facts.is_empty());
+}

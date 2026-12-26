@@ -8,7 +8,9 @@ use std::{
 use serde::Serialize;
 use zar_ai::{Anthropic, Model, OpenAiCompat, Probe, probe};
 use zar_rules::Character;
-use zar_session::{GameEvent, GameState, LiveEvent, PastTurn, PlayerView, check_input, run_turn};
+use zar_session::{
+    GameEvent, GameState, JournalEdit, LiveEvent, PastTurn, PlayerView, check_input, run_turn,
+};
 use zar_storage::{AdventureInfo, ProviderKind, SavedTurn, Settings, Store};
 
 use crate::{
@@ -163,12 +165,25 @@ impl Service {
     }
 
     pub fn move_to(&self, id: i64, x: usize, y: usize) -> Result<PlayerView, AppError> {
+        self.change(id, |state| Ok(state.walk(x, y)?))
+    }
+
+    /// Changes the state outside a turn.
+    fn change(
+        &self,
+        id: i64,
+        change: impl FnOnce(&mut GameState) -> Result<(), AppError>,
+    ) -> Result<PlayerView, AppError> {
         let _playing = self.start_playing(id)?;
         let mut store = lock(&self.store);
         let (mut state, ..) = store.load(id)?;
-        state.walk(x, y)?;
+        change(&mut state)?;
         store.save_state(id, &state)?;
         Ok(state.player_view())
+    }
+
+    pub fn edit_journal(&self, id: i64, edit: JournalEdit) -> Result<PlayerView, AppError> {
+        self.change(id, |state| Ok(state.edit_journal(edit)?))
     }
 
     pub async fn play(

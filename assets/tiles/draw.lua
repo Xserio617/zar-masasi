@@ -384,6 +384,12 @@ object("gold", function()
   end
 end)
 
+-- Any thing the story hands out: a folded letter with a wax seal.
+object("story_item", function()
+  rect(5, 9, 22, 16, C.sand2); rect(6, 10, 20, 14, C.bone); line(6, 10, 15, 18, C.sand2); line(25, 10, 16, 18, C.sand2)
+  rect(6, 23, 20, 1, C.sand3); oval(16, 18, 4, 4, C.red1); oval(16, 17.5, 3.5, 3.5, C.red2); rect(15, 16, 2, 2, C.red3)
+end)
+
 sprite.cels[1].image = img
 sprite.layers[1].name = "tiles"
 sprite.gridBounds = Rectangle(0, 0, T, T)

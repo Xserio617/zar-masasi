@@ -1,5 +1,5 @@
 use tauri::{State, ipc::Channel};
-use zar_session::PlayerView;
+use zar_session::{JournalEdit, PlayerView};
 use zar_storage::{AdventureInfo, Settings};
 
 use crate::{
@@ -59,6 +59,11 @@ pub fn open_adventure(app: State<'_, App>, id: i64) -> Result<OpenAdventure, App
 #[tauri::command(async)]
 pub fn move_to(app: State<'_, App>, id: i64, x: usize, y: usize) -> Result<PlayerView, AppError> {
     app.service()?.move_to(id, x, y)
+}
+
+#[tauri::command(async)]
+pub fn edit_journal(app: State<'_, App>, id: i64, edit: JournalEdit) -> Result<PlayerView, AppError> {
+    app.service()?.edit_journal(id, edit)
 }
 
 #[tauri::command]

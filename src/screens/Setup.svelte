@@ -13,23 +13,24 @@
   }
   let { lang, setup, onsaved, onlang, onback }: Props = $props()
 
+  const DEEPSEEK_MODEL = 'deepseek-flash'
   const old = untrack(() => setup.settings)
-  let provider = $state(old?.provider ?? 'anthropic')
+  let provider = $state(old?.provider ?? 'deepseek')
   let address = $state(old?.base_url ?? '')
-  let model = $state(old?.model ?? '')
+  let model = $state(old && old.provider !== 'deepseek' ? old.model : '')
   let key = $state('')
   let busy = $state(false)
   let result = $state('')
   let error = $state('')
 
-  // The key belongs to one address, so the note goes away when that changes.
-  const keySaved = $derived(setup.hasKey && provider === old?.provider && address === old?.base_url)
   const settings = $derived<Settings>({
     provider,
-    base_url: provider === 'anthropic' ? '' : address.trim(),
-    model: model.trim(),
+    base_url: provider === 'openai_compat' ? address.trim() : '',
+    model: provider === 'deepseek' ? DEEPSEEK_MODEL : model.trim(),
     lang,
   })
+  // The key belongs to one address, so the note goes away when that changes.
+  const keySaved = $derived(setup.hasKey && provider === old?.provider && settings.base_url === old.base_url)
 
   async function run(work: () => Promise<void>) {
     if (busy) return
@@ -83,6 +84,7 @@
       <label class="field">
         {t(lang, 'setup.provider')}
         <select bind:value={provider}>
+          <option value="deepseek">DeepSeek</option>
           <option value="anthropic">Anthropic</option>
           <option value="openai_compat">{t(lang, 'setup.compat')}</option>
         </select>
@@ -95,14 +97,17 @@
         <small>{t(lang, 'setup.addressHint')}</small>
       </div>
     {/if}
-    <label class="field">
-      {t(lang, 'setup.model')}
-      <input bind:value={model} placeholder={t(lang, 'setup.modelHint')} spellcheck="false" />
-    </label>
+    {#if provider !== 'deepseek'}
+      <label class="field">
+        {t(lang, 'setup.model')}
+        <input bind:value={model} placeholder={t(lang, 'setup.modelHint')} spellcheck="false" />
+      </label>
+    {/if}
     <div class="field">
       <label for="key">{t(lang, 'setup.key')}</label>
       <input id="key" type="password" bind:value={key} autocomplete="off" />
       <small>{t(lang, keySaved ? 'setup.keySaved' : 'setup.keyHint')}</small>
+      {#if provider === 'deepseek' && !keySaved}<small>{t(lang, 'setup.deepseekHint')}</small>{/if}
       <small>{t(lang, 'setup.privacy')}</small>
     </div>
     <div class="row">

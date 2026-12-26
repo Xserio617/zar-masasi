@@ -10,7 +10,7 @@ use tempfile::TempDir;
 use tokio::sync::Notify;
 use zar_ai::*;
 use zar_app::{keys::*, service::*};
-use zar_session::{GameEvent, Lang};
+use zar_session::{GameEvent, JournalEdit, Lang};
 use zar_storage::{ProviderKind, Settings, Store};
 
 const KEY: &str = "sk-TESTSECRET-0123456789";
@@ -299,4 +299,44 @@ async fn no_walking_while_a_turn_runs() {
     model.entered.notified().await;
     model.gate.as_ref().unwrap().notify_one();
     turn.await.unwrap().unwrap();
+}
+
+fn remembers() -> Result<Reply, AiError> {
+    uses(vec![
+        ("remember", json!({"kind":"promise","text":"Söz verdi","when":"always"})),
+        ("resolve", decision()),
+    ])
+}
+fn fact(text: Option<&str>) -> JournalEdit {
+    JournalEdit::Fact { id: 1, text: text.map(Into::into) }
+}
+
+#[tokio::test]
+async fn journal_edits_are_saved() {
+    let (f, id) = started();
+    f.service.play(id, "a", &fake(vec![remembers(), says("Tamam.")]), &|_| {}).await.unwrap();
+    let view = f.service.edit_journal(id, fact(Some("Sözünü tuttu"))).unwrap();
+    assert_eq!(view.facts[0].text, "Sözünü tuttu");
+    assert_eq!(f.service.open(id).unwrap().view, view);
+    assert_eq!(code(f.service.edit_journal(id, fact(Some(" ")))), "empty_input");
+    f.service.edit_journal(id, fact(None)).unwrap();
+    assert!(f.service.open(id).unwrap().view.facts.is_empty());
+    assert_eq!(code(f.service.edit_journal(id, fact(None))), "no_record");
+}
+
+#[tokio::test]
+async fn no_journal_edits_while_a_turn_runs() {
+    let (f, id) = started();
+    let service = Arc::new(f.service);
+    let model = Arc::new(Fake {
+        answers: Mutex::new(vec![Err(AiError::Network)]),
+        gate: Some(Notify::new()),
+        ..Default::default()
+    });
+    let (s, m) = (service.clone(), model.clone());
+    let turn = tokio::spawn(async move { s.play(id, "a", &*m, &|_| {}).await });
+    model.entered.notified().await;
+    assert_eq!(code(service.edit_journal(id, fact(None))), "turn_in_progress");
+    model.gate.as_ref().unwrap().notify_one();
+    let _ = turn.await.unwrap();
 }

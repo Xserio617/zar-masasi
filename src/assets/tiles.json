@@ -45,5 +45,6 @@
   "flail": [96, 160],
   "javelin": [128, 160],
   "dungeoneers_pack": [160, 160],
-  "gold": [192, 160]
+  "gold": [192, 160],
+  "story_item": [224, 160]
 }

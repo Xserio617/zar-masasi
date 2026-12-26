@@ -16,3 +16,4 @@ async-trait = "0.1.95"
 tokio = "1.55.0"
 zar-ai = { path = "crates/ai" }
 zar-session = { path = "crates/session" }
+zar-storage = { path = "crates/storage" }

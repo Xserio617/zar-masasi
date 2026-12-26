@@ -58,8 +58,8 @@ struct ResolveInput {
     uses_items: bool,
     #[serde(default)]
     items: Vec<String>,
-    #[serde(default)]
     people: Vec<String>,
+    relies_on_past: bool,
     #[serde(default)]
     check: Option<CheckPlan>,
     #[serde(default)]
@@ -74,6 +74,7 @@ enum Need {
     Map,
     /// The position in the list of people.
     Person(usize),
+    Past,
 }
 
 struct Queued {
@@ -107,6 +108,8 @@ pub(crate) struct Deciding<'a> {
     read: HashSet<Need>,
     /// Read in the current reply, so the model has not seen it yet.
     reading: HashSet<Need>,
+    /// What to look for when the past was not read.
+    attempt: String,
 }
 
 impl<'a> Deciding<'a> {
@@ -122,6 +125,7 @@ impl<'a> Deciding<'a> {
             effects: vec![],
             read: people.map(|(i, _)| Need::Person(i)).collect(),
             reading: HashSet::new(),
+            attempt: String::new(),
         }
     }
 
@@ -146,6 +150,7 @@ impl<'a> Deciding<'a> {
                 None => "There is no map yet.".to_owned(),
             },
             Need::Person(i) => records::person(&s.npcs[*i]),
+            Need::Past => records::past(s, self.history, &self.attempt),
         }
     }
 
@@ -186,7 +191,11 @@ impl<'a> Deciding<'a> {
                 let name = filled(&query, "query")?;
                 Need::Person(self.person(&name).ok_or(format!("{name} is not on record"))?)
             }
-            Topic::Past => return Ok(records::past(self.start, self.history, &filled(&query, "query")?)),
+            Topic::Past => {
+                let found = records::past(self.start, self.history, &filled(&query, "query")?);
+                self.reading.insert(Need::Past);
+                return Ok(found);
+            }
         };
         let text = self.show(&need);
         self.reading.insert(need);
@@ -247,6 +256,10 @@ impl<'a> Deciding<'a> {
             input.people.iter().filter_map(|p| self.person(p)).map(Need::Person).collect();
         if uses_items {
             needs.push(Need::Bag);
+        }
+        if input.relies_on_past {
+            needs.push(Need::Past);
+            self.attempt.clone_from(&input.attempt);
         }
         if let Err(e) = self.require(needs) {
             self.effects.clear();

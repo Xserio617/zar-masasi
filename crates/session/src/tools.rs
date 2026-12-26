@@ -167,7 +167,6 @@ pub(crate) fn specs() -> Vec<ToolSpec> {
         json!({"topic": {"type": "string", "enum": ["bag", "character", "map", "person", "past"]}, "query": text()}),
         &["query"],
     );
-    let list = || json!({"type": "array", "items": text()});
     let resolve = tool(
         "resolve",
         "End this step. The program rolls the check if there is one, carries out what you queued, and the narrator \
@@ -178,7 +177,10 @@ pub(crate) fn specs() -> Vec<ToolSpec> {
                 "description": "Whether the player's text involves anything they carry, wear, draw, hand over or pay"},
             "items": {"type": "array", "items": text(),
                 "description": "The items used, named as in the bag. Empty when there are none"},
-            "people": list(),
+            "people": {"type": "array", "items": text(),
+                "description": "Everyone on record who takes part or is spoken about. Empty when there is nobody"},
+            "relies_on_past": {"type": "boolean",
+                "description": "Whether this leans on an event or a promise from before the turns you were shown"},
             "check": {
                 "type": "object",
                 "description": "Only when the outcome is uncertain. Add the skill whenever one fits",

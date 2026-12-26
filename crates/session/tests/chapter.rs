@@ -42,7 +42,10 @@ impl Model for Dm {
             if let (Some(words), 1) = (self.look_for, r.items.len()) {
                 return Ok(calls("read", json!({"topic":"past","query":words})));
             }
-            return Ok(calls("resolve", json!({"attempt":"x","uses_items":false,"outcome":"olur"})));
+            return Ok(calls(
+                "resolve",
+                json!({"attempt":"x","uses_items":false,"relies_on_past":false,"people":[],"outcome":"olur"}),
+            ));
         }
         if text(r).contains("# The player wrote") {
             on_text("Tamam.");

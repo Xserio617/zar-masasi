@@ -3,7 +3,8 @@
 Yapay zekânın DM olduğu, ücretsiz ve açık kaynak bir masaüstü rol yapma oyunu. 5E compatible.
 [English below](#english)
 
-Hikâyeyi yapay zekâ anlatır. Zarları, canı ve kuralları uygulama tutar: model sonuç uyduramaz, yalnızca zar ister.
+Hikâyeyi yapay zekâ anlatır. Zarları, canı, çantayı ve kuralları uygulama tutar. Her turda model önce ne olacağına
+karar verir, uygulama zarı atıp kaydı değiştirir, model en son olanı anlatır.
 Oynamak için bir yapay zekâ sağlayıcısından aldığın API key yeterli. Uygulama ücretsizdir, kullandığın kadarını
 sağlayıcına ödersin.
 
@@ -12,16 +13,18 @@ sağlayıcına ödersin.
 - Türkçe ve İngilizce oyun
 - DM'in karo karo çizdiği, üstünde yürüyebildiğin harita
 - Yetenek zarları, avantaj ve dezavantaj, hasar, ölüm kurtarması
-- Kişiler, öğrendiğin sırlar ve çanta
+- Kişiler, öğrendiğin sırlar ve oyunla değişen çanta
+- Sözleri, ipuçlarını ve eski bölümleri tutan, düzeltebildiğin bir günlük
 - Kapatınca kaldığın yerden devam eden maceralar
-- Anthropic ya da OpenAI uyumlu bir servis (OpenRouter, bilgisayarındaki Ollama ve benzerleri)
+- DeepSeek, Anthropic ya da OpenAI uyumlu bir servis (OpenRouter, bilgisayarındaki Ollama ve benzerleri)
 
 ## Bilinen sınırlar
 
-Bu ilk sürüm. Savaş ekranı, karakter yaratma ve uzun süreli hafıza henüz yok:
+Bu ilk sürüm. Savaş ekranı ve karakter yaratma henüz yok:
 
-- Hazır bir insan savaşçıyla oynarsın, çantası değişmez.
-- DM son 10 turun metnini, kayıtlı kişileri ve sırları bilir; daha eski konuşmaları hatırlamaz.
+- Hazır bir insan savaşçıyla oynarsın. Çantadaki eşyayı takıp çıkarma henüz yok.
+- 30 turda bir model sıfırdan başlar ve geçmişi kayıtlardan okur. Kayda geçmemiş ufak ayrıntılar unutulabilir.
+- Model metinde ufak bir şey uydurabilir. Bu, zarı, canı ve çantayı değiştirmez.
 - Model araç kullanabilmelidir. Ayarlardaki "Bağlantıyı dene" bunu denetler.
 - Yalnızca Windows'ta denendi.
 
@@ -51,11 +54,11 @@ lisansları `src/assets/fonts` içindedir. Bu proje Wizards of the Coast ile ba�
 ## English
 
 A free and open source desktop role-playing game with an AI as the DM. 5E compatible. The AI tells the story, while the
-app rolls the dice and keeps hit points and rules, so the model cannot make up results. You need an API key from
-Anthropic or from any OpenAI compatible service, and you pay that provider for what you use.
+app rolls the dice and keeps hit points, the bag and the records. You need an API key from DeepSeek, Anthropic or any
+OpenAI compatible service, and you pay that provider for what you use.
 
-This is a first version, tested on Windows only: you play a ready-made human fighter, and there is no combat screen,
-character creation or long-term memory yet. Your key stays in the Windows credential store. What you write goes to the
+This is a first version, tested on Windows only: you play a ready-made human fighter, and there is no combat screen
+or character creation yet. Every 30 turns the model starts fresh and reads the past from the records. Your key stays in the Windows credential store. What you write goes to the
 provider you choose and nowhere else.
 
 The code is under the [MIT licence](LICENSE). The rules come from the SRD 5.2.1, see [ATTRIBUTION.md](ATTRIBUTION.md).

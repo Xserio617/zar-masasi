@@ -91,7 +91,7 @@ fn uses(tools: Vec<(&str, serde_json::Value)>) -> Result<Reply, AiError> {
     Ok(Reply { message, stop: Stop::ToolUse, usage: None })
 }
 fn decision() -> serde_json::Value {
-    json!({"attempt":"x","uses_items":false,"items":[],"people":[],"outcome":"olur"})
+    json!({"attempt":"x","uses_items":false,"relies_on_past":false,"items":[],"people":[],"outcome":"olur"})
 }
 fn decides() -> Result<Reply, AiError> {
     uses(vec![("resolve", decision())])

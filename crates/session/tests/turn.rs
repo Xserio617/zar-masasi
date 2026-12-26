@@ -66,7 +66,7 @@ fn read(topic: &str) -> (&'static str, Value) {
     ("read", json!({"topic":topic}))
 }
 fn resolve(change: Value) -> (&'static str, Value) {
-    let mut r = json!({"attempt":"Bakmak","uses_items":false,"items":[],"people":[],"outcome":"Sis var"});
+    let mut r = json!({"attempt":"Bakmak","uses_items":false,"relies_on_past":false,"items":[],"people":[],"outcome":"Sis var"});
     r.as_object_mut().unwrap().extend(change.as_object().unwrap().clone());
     ("resolve", r)
 }
@@ -461,4 +461,30 @@ async fn death_goes_straight_to_the_narration() {
     let o = play(&s, "x", seed, &m).await.0.unwrap();
     assert_eq!((o.state.character.life, o.narration.as_str()), (Life::Dead, "Son."));
     assert!(m.requests()[0].tools.is_empty());
+}
+
+#[tokio::test]
+async fn leaning_on_the_past_needs_a_look_at_it() {
+    let past = [PastTurn { player: "Selam".into(), narration: "Rıza sandığı kuyuya attı.".into() }];
+    let leans = || resolve(json!({"attempt":"Sandığı kuyudan çıkarmak","relies_on_past":true}));
+    let m = Scripted::new(vec![calls(vec![leans()]), calls(vec![leans()]), says("Tamam.")]);
+    run_turn(&state(), &past, "x", 1, &m, &|_| {}).await.unwrap();
+    let r = results(&m.requests()[1]);
+    assert!(r[0].is_error && r[0].content.contains("Turn 1. Player: Selam"), "{}", r[0].content);
+
+    let look = ("read", json!({"topic":"past","query":"kuyu"}));
+    let m = Scripted::new(vec![calls(vec![look]), calls(vec![leans()]), says("Tamam.")]);
+    run_turn(&state(), &past, "x", 1, &m, &|_| {}).await.unwrap();
+}
+
+#[tokio::test]
+async fn the_decision_must_say_who_and_what_is_involved() {
+    for field in ["people", "uses_items", "relies_on_past"] {
+        let (name, mut input) = plain();
+        input.as_object_mut().unwrap().remove(field);
+        let m = Scripted::new(vec![calls(vec![(name, input)]), calls(vec![plain()]), says("Tamam.")]);
+        turn(&state(), &m).await.unwrap();
+        let r = results(&m.requests()[1]);
+        assert!(r[0].is_error && r[0].content.contains(field), "{field}");
+    }
 }

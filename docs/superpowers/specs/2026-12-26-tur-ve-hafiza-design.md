@@ -34,8 +34,9 @@ Tur tek işlem olarak kaydedilir. Kopan bağlantıda tur geri alınır, tekrar d
 - **Zorunluluğu kod sağlar.** **[Cem]** Bu tur okunmadan yapılan işlem reddedilir. Ret cevabının içinde güncel bilgi de gelir, böylece ikinci deneme doğru bilgiyle yapılır.
 - **Unutma payı kapatılır. [öneri]** Kararda "eşya kullanıyor mu" ve "adı geçen kişiler" alanları boş bırakılamaz. Eşya kullanılıyorsa ya da kayıtlı biri geçiyorsa kod o bilgiyi metin adımına kendisi ekler.
 - Okunan bilgi tur bitince atılır, sonraki turlara taşınmaz.
+- Kararda "gösterilen turlardan daha eski bir olaya dayanıyor mu" alanı da zorunludur. Evet ise geçmiş okunmadan karar geçmez.
 - Zar bonusunu kod hesaplar, model bunun için stat okumak zorunda değildir.
-- **Her tur giden az şey vardır:** karakterin adı, yer, haritadaki kişilerin adı, açık görevlerin başlığı. Karakter baygın ya da ölmek üzereyse bu da gider, çünkü ne yapabileceğini değiştirir. **[öneri]**
+- **Her tur giden az şey vardır:** karakterin adı, yer, kayıtlı kişilerin adı, yakında görünenler, açık kayıtlar ve öğrenilen sırlar. Karakter baygın ya da ölmek üzereyse bu da gider, çünkü ne yapabileceğini değiştirir. **[öneri]**
 
 ## Çanta açılır
 
@@ -53,7 +54,7 @@ Ganimet için çanta artık değişebilir. İki tür eşya vardır **[öneri]**:
 - Özet ile kayıt çelişirse kayıt geçerlidir. Özet hiçbir kaydı değiştiremez.
 - Özet alınamazsa oyun durmaz, sohbet biraz uzar ve sonraki turda yeniden denenir.
 - Eski turların tam metni diskte kalır, oyuncu okuyabilir.
-- **Günlük sekmesi:** oyuncu kritik detayları ve bölüm özetlerini görür, düzeltir, siler. Sırlar burada görünmez. Özet yazılırken sırlar modele verilmez.
+- **Günlük sekmesi:** oyuncu kritik detayları ve bölüm özetlerini görür, düzeltir, siler. Sırlar burada görünmez. Gizli sırlar yalnızca karar adımına gider; metin adımına ve özete verilmez.
 
 ## DeepSeek
 

@@ -384,10 +384,11 @@ object("gold", function()
   end
 end)
 
--- Any thing the story hands out: a folded letter with a wax seal.
+-- Any thing the story hands out: a tied cloth bundle.
 object("story_item", function()
-  rect(5, 9, 22, 16, C.sand2); rect(6, 10, 20, 14, C.bone); line(6, 10, 15, 18, C.sand2); line(25, 10, 16, 18, C.sand2)
-  rect(6, 23, 20, 1, C.sand3); oval(16, 18, 4, 4, C.red1); oval(16, 17.5, 3.5, 3.5, C.red2); rect(15, 16, 2, 2, C.red3)
+  oval(16, 21, 11, 8, C.sea2); oval(15, 20, 9.5, 6.5, C.sea3); line(9, 18, 12, 25, C.sea2); line(22, 17, 20, 25, C.sea2)
+  line(12, 13, 7, 7, C.sea3, 4); line(18, 13, 22, 6, C.sea3, 4); line(8, 8, 12, 13, C.sea4); line(24, 7, 20, 13, C.sea2)
+  rect(12, 12, 9, 4, C.brass); rect(12, 12, 9, 1, C.light); rect(12, 15, 9, 1, C.brass1)
 end)
 
 sprite.cels[1].image = img

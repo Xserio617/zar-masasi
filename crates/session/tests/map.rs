@@ -28,7 +28,7 @@ impl Model for Dm {
     }
 }
 fn resolve() -> Vec<(&'static str, Value)> {
-    let input = json!({"attempt": "x", "uses_items": false, "items": [], "people": [], "outcome": "olur"});
+    let input = json!({"attempt": "x", "uses_items": false,"relies_on_past":false, "items": [], "people": [], "outcome": "olur"});
     vec![("resolve", input)]
 }
 fn results(r: &Request) -> &[ToolResult] {

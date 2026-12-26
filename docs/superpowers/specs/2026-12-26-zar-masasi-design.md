@@ -1,6 +1,6 @@
 # Zar Masası: tasarım
 
-Durum: Cem 2026-12-26'da onayladı. "Zar Masası" geçici isim.
+Durum: Cem 2026-12-26'da onayladı, aynı gün masa düzenini ve haritayı değiştirdi. "Zar Masası" geçici isim.
 
 İşaretler: **[Cem]** Cem'in kararı, **[öneri]** Claude'un seçimi, itiraz edilebilir.
 
@@ -19,7 +19,8 @@ TableForge gibi ücretli AI Dungeon Master uygulamalarının yaptığını ücre
 ## İlk sürümde olmayanlar
 
 - Çok oyunculu (2. sürüm)
-- Sahne görselleri, portreler, seslendirme, müzik (3. sürüm)
+- AI ile görsel üretimi. Harita, uygulamayla gelen hazır karolardan kurulur. **[Cem]**
+- Portreler, seslendirme, müzik (3. sürüm)
 - Telefon, Mac ve Linux paketleri. Kod bunları gereksiz yere engellemez.
 - D&D 5e dışındaki sistemler ve yayımlanmış ticari maceralar
 
@@ -50,18 +51,25 @@ Claude Electron önerdi, Cem Tauri + TypeScript + Rust'ı seçti. **[Cem]**
 
 ```
 +------------------------------+------------------+
-| Hikâye                       | Karakter         |
-|  DM: Kapı gıcırdayarak...    | Can 18/24  ZS 15 |
-|  > Kapıyı dinliyorum         | Durumlar         |
-|  [Algı: d20 14 + 3 = 17]     | Büyü yuvaları    |
-|                              | Çanta            |
-|  (savaşta ızgara harita)     | Günlük           |
+| Hikâye                       | Karo harita      |
+|  DM: Kapı gıcırdayarak...    |                  |
+|  > Kapıyı dinliyorum         |                  |
+|  [Algı: d20 14 + 3 = 17]     +------------------+
+|                              | Çanta | Karakter |
+|  (savaşta: savaş ekranı)     | Kişiler | Günlük |
++------------------------------+                  |
+| Ne yapıyorsun?      [Gönder] |                  |
 +------------------------------+------------------+
-| Ne yapıyorsun?                          [Gönder]|
-+-------------------------------------------------+
 ```
 
-Savaşta ızgara harita hikâyenin üstünde açılır. Oyuncu karakterini sürükler, hedef ve eylem seçer. Sıra, menzil ve kalan hareket görünür.
+Solda hikâye, sağda harita hep ekrandadır, haritanın altında çanta ve diğer sekmeler durur. Savaş başlayınca sol taraf savaş ekranına dönüşür: sıra, düşmanlar, eylemler, zar. Harita sağda kalır, menzil ve kalan hareket üstünde görünür. **[Cem]**
+
+## Harita
+
+- Her karoda bir zemin, isteğe bağlı bir de nesne dokusu vardır. Dokular (çim, parke, kale duvarı, sandık...) bizim çizdiğimiz 32x32 piksel çizimlerdir ve uygulamayla gelir. **[Cem]**
+- AI yalnızca hangi karoya hangi dokunun geleceğini ve kişilerin yerini söyler. Listede olmayan doku reddedilir. **[Cem]**
+- Bir karonun yürünür olup olmadığına ve görüşü kesip kesmediğine Rust karar verir.
+- Oyuncu savaş dışında haritaya tıklayarak yürür, bu AI çağırmaz. Görülmeyen karolar ve üstündekiler arayüze hiç yollanmaz.
 
 ## Bir tur nasıl işler
 
@@ -141,7 +149,7 @@ Her turda tüm geçmiş yollanmaz. Son turlar, güncel sahne, oturum özetleri v
 
 1. Tek kişilik çekirdek (bu belge). **[öneri]**
 2. Davet koduyla 6 kişiye kadar oyun, canlı veya sırayla. Herkes uygulamayı kurar, key hostta kalır. İnternet üzerinden bağlantı yöntemi o sürümün tasarımında seçilir.
-3. Görsel, portre, seslendirme, müzik. Kalan sınıflar ve seviyeler araya girebilir.
+3. Portre, seslendirme, müzik. Kalan sınıflar ve seviyeler araya girebilir.
 
 2 ve 3 için ayrı tasarım yazılır.
 

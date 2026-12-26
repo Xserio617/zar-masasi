@@ -15,7 +15,7 @@
 Spec tek plan için büyük. Her plan çalışan bir uygulama bırakır; sonrakiler bir önceki bitince yazılır.
 
 1. **Oynanabilir çekirdek** (bu belge)
-2. **Savaş:** ızgara harita, inisiyatif, eylem ekonomisi, saldırı, durumlar, konsantrasyon, canavarlar, yol arkadaşları
+2. **Savaş:** savaş ekranı, haritada menzil ve hareket, inisiyatif, eylem ekonomisi, saldırı, durumlar, konsantrasyon, canavarlar, yol arkadaşları
 3. **Karakter:** yaratma ekranı, 4 sınıf, türler, geçmişler, büyüler, eşya, dinlenme, XP veya dönüm noktasıyla seviye atlama
 4. **Hafıza ve yayın:** özetler, tam metin arama, düzenlenebilir günlük, olay kaydı, tek seferlik DM kararları, hazır başlangıçlar, DM tarzı ve ev kuralları, kurulum dosyası, 30 turluk bitiş testi
 
@@ -428,7 +428,27 @@ pub fn account(s: &Settings) -> Result<String, AppError>;
 
 ---
 
-### Task 8: Ekranlar
+### Task 8: Karo harita
+
+Cem 2026-12-26'da taslak-2 düzenini ve hazır dokulu haritayı istedi.
+
+**Files:**
+- Create: `crates/session/src/map.rs`, `crates/session/tests/map.rs`, `assets/tiles/` (çizim kaynağı), `src/assets/tiles.png`
+- Modify: `crates/session/src/{state,tools,prompt,lib}.rs`, `crates/rules/src/character.rs` (`items`), `crates/storage/src/lib.rs`, `src-tauri/src/{service,commands,error,lib}.rs`
+
+**Interfaces:**
+- AI araçları: `draw_map`, `paint_map`, `place_on_map`, `remove_from_map`
+- `GameState::walk(x, y) -> Result<(), MoveError>`; `PlayerView.map: Option<MapView>`; komut `move_to(id, x, y) -> PlayerView`; hata kodları `no_map`, `no_path`, `cannot_move`
+- `Store::save_state(id, &GameState)`
+
+- [ ] **Step 1: Failing testler:** bilinmeyen doku reddedilir ve durum değişmez; harita sınırı dışı alan reddedilir; oyuncu veya kişi yürünmeyen karoya konamaz; duvar arkasındaki oda ve içindeki kişi `PlayerView`'da yok; kapıya yürüyünce oda görünür; duvardan geçilmez, kilitli kapı açılmadan geçilmez; görülmeyen karoya yürünmez; baygın karakter yürüyemez; konum DM'in metnine girer; haritasız eski kayıt açılır; tur sürerken yürümek `turn_in_progress`; yürüyüş kaydedilir ve bekleyen metni silmez.
+- [ ] **Step 2: Uygula.** En büyük harita 20x14. Görülen karo görülmüş kalır.
+- [ ] **Step 3: Dokular.** Her doku adı için `tiles.png` içinde bir 32x32 çizim; eksik doku testte yakalanır.
+- [ ] **Step 4:** `cargo test --workspace` → PASS. `git add -A && git commit -m "feat: tile map"`
+
+---
+
+### Task 9: Ekranlar
 
 **Files:**
 - Create: `src/lib/{api,i18n}.ts`, `src/screens/{Setup,Home,Table}.svelte`, `tests/ui/*.test.ts`
@@ -448,13 +468,13 @@ pub fn account(s: &Settings) -> Result<String, AppError>;
   - `pending_text_restored`: `pendingText` kutuya gelir.
   - `narration_is_plain_text`: `<img src=x onerror=...>` ekranda yazı olarak durur, `img` öğesi oluşmaz.
   - `dead_disables_input`: `life` ölü ise giriş kapanır, son ekranı ana ekrana dönüş verir.
-- [ ] **Step 3: Uygula.** Yönlendirme kütüphanesi yok, `App.svelte` ekran durumunu tutar: ayar yoksa Kurulum, varsa Ana ekran. Masada sağ panel can, ZS, yetenekler, beceriler, sahne, tanınan kişiler, öğrenilenler ve harcanan token gösterir. Giriş altında üç ipucu düğmesi: etrafı incele, birinin niyetini sez, soru sor; metni kutuya yazar, göndermez. Enter gönderir, Shift+Enter satır açar. Yeni metin gelince yalnızca kullanıcı en alttaysa kaydır. Ayarlardan SRD atıf metnine ulaşılır.
+- [ ] **Step 3: Uygula.** Yönlendirme kütüphanesi yok, `App.svelte` ekran durumunu tutar: ayar yoksa Kurulum, varsa Ana ekran. Masa düzeni `docs/design/taslak-2.html` hikâye ekranıdır: sağda harita, altında Çanta, Karakter (can, ZS, yetenekler, beceriler, harcanan token), Kişiler ve Günlük sekmeleri. Haritada görülen, ulaşılabilir karoya tıklamak veya ok tuşları yürütür. Giriş altında üç ipucu düğmesi: etrafı incele, birinin niyetini sez, soru sor; metni kutuya yazar, göndermez. Enter gönderir, Shift+Enter satır açar. Yeni metin gelince yalnızca kullanıcı en alttaysa kaydır. Ayarlardan SRD atıf metnine ulaşılır.
 - [ ] **Step 4:** `npx vitest run` → PASS; `npx svelte-check` → 0 hata; `rg "@html" src` → sonuç yok.
 - [ ] **Step 5:** `git add -A && git commit -m "feat: setup, home and table screens"`
 
 ---
 
-### Task 9: Gerçek modelle doğrulama
+### Task 10: Gerçek modelle doğrulama
 
 **Files:**
 - Create: `README.md`, `docs/dogrulama/plan-1.md`

@@ -7,3 +7,6 @@ dist/
 .superpowers/
 
 src-tauri/gen/
+
+# Large source maps, kept locally
+assets/world/layers/

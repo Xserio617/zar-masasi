@@ -11,15 +11,15 @@ export function paintMap(c: CanvasRenderingContext2D, image: HTMLImageElement, m
   const [width, height] = [map.width * S, map.height * S]
   c.imageSmoothingEnabled = false
 
-  function put({ tile, x, y, part, flip }: Piece) {
+  function put({ tile, x, y, part, flip, size = 1 }: Piece) {
     const [sx, sy, tall] = placeOf(tile)
     if (part) {
       const [px, py, half] = [part[1] === 'e' ? TILE / 2 : 0, part[0] === 's' ? TILE / 2 : 0, TILE / 2]
       c.drawImage(image, sx + px, sy + py, half, half, x * S + px * 2, y * S + py * 2, S / 2, S / 2)
       return
     }
-    const top = y * S + S - tall * 2
-    if (!flip) return c.drawImage(image, sx, sy, TILE, tall, x * S, top, S, tall * 2)
+    const top = y * S + S - tall * 2 * size
+    if (!flip) return c.drawImage(image, sx, sy, TILE, tall, x * S, top, S * size, tall * 2 * size)
     c.save()
     c.translate(x * S + S, top)
     c.scale(-1, 1)

@@ -7,6 +7,7 @@ const KEY: Record<string, [string, string | null]> = {
   g: ['grass', null], d: ['dirt', null], w: ['water', null], p: ['parquet', null], s: ['stone_floor', null],
   W: ['stone_wall', null], D: ['stone_wall', 'door'], L: ['stone_wall', 'locked_door'],
   t: ['parquet', 'table'], f: ['parquet', 'fireplace'], c: ['carpet', null], F: ['stone_wall', 'fireplace'],
+  e: ['grass', 'tent'], b: ['parquet', 'bed'], T: ['grass', 'tree'],
 }
 /** '?' is a tile the player has not seen. */
 function map(...rows: string[]): MapView {
@@ -81,6 +82,24 @@ test('tables side by side become one long table', () => {
   const m = map('ppp', 'ttp', 'ppp')
   expect(things(m, 0, 1)).toEqual(expect.arrayContaining(['table:h ne', 'table:h se']))
   expect(things(m, 1, 1)).toEqual(expect.arrayContaining(['table:h nw', 'table:single ne']))
+})
+
+test('a big thing painted over a square is one big thing', () => {
+  const { objects } = arrange(map('geeg', 'geeg', 'gegg'))
+  expect(objects).toEqual([
+    { tile: 'tent', x: 1, y: 1, size: 2 },
+    { tile: 'tent', x: 1, y: 2 },
+  ])
+  expect(arrange(map('TT', 'TT')).objects).toHaveLength(4)
+})
+
+test('a bed over two tiles is one long bed', () => {
+  const { objects } = arrange(map('bpb', 'bbp'))
+  expect(objects).toEqual([
+    { tile: 'bed', x: 2, y: 0 },
+    { tile: 'bed:long', x: 0, y: 1 },
+    { tile: 'bed', x: 1, y: 1 },
+  ])
 })
 
 test('things further down are drawn later', () => {

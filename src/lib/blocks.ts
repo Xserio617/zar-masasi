@@ -11,6 +11,8 @@ export interface Piece {
   y: number
   part?: Part
   flip?: boolean
+  /** How many tiles wide it is drawn, from (x, y) to the right and up. */
+  size?: number
 }
 export interface Light {
   x: number
@@ -46,6 +48,8 @@ const HEIGHT: Record<string, number> = {
   lava: 9,
   chasm: 10,
 }
+/** Painted over a square of tiles, these are one big thing instead of many small ones. */
+const GROWS = ['tent', 'well', 'statue', 'campfire', 'altar', 'rock', 'fireplace', 'bookshelf', 'stairs', 'trapdoor']
 const LIGHTS: Record<string, number> = { campfire: 3.4, fireplace: 3, lantern: 2.8, altar: 1.8 }
 
 const height = (ground: string) => HEIGHT[ground] ?? 0
@@ -102,7 +106,7 @@ export function arrange(map: MapView): Arranged {
       })
     }
     // Details would hang over a ragged edge.
-    if (ground.length === before + 1) detail(ground, name, x, y, 0.36)
+    if (ground.length === before + 1) detail(ground, name, x, y, height(name) ? 0.36 : 0.13)
   }
 
   function detail(to: Piece[], name: string, x: number, y: number, odds: number) {
@@ -119,6 +123,16 @@ export function arrange(map: MapView): Arranged {
     ground.push({ tile: `${name}:face`, x, y })
     if (!solid(near(x - 1, y))) ground.push({ tile: 'end:w', x, y })
     if (!solid(near(x + 1, y))) ground.push({ tile: 'end:e', x, y })
+  }
+
+  /** Tiles whose thing is already part of a bigger one. */
+  const taken = new Set<number>()
+  function grown(thing: string, x: number, y: number) {
+    const free = (dx: number, dy: number) =>
+      near(x + dx, y + dy)?.object === thing && !taken.has((y + dy) * map.width + x + dx)
+    let size = 1
+    while (GROWS.includes(thing) && Array.from({ length: 2 * size + 1 }, (_, i) => free(Math.min(i, size), Math.min(2 * size - i, size))).every(Boolean)) size++
+    return size
   }
 
   map.cells.forEach((cell, i) => {
@@ -152,10 +166,14 @@ export function arrange(map: MapView): Arranged {
     if (thing === 'table') {
       join(objects, thing, x, y, (c) => c?.object === 'table')
       detail(objects, thing, x, y, 0.75)
-    } else if (thing) {
+    } else if (thing && !taken.has(i)) {
+      const size = grown(thing, x, y)
+      const long = thing === 'bed' && south?.object === 'bed'
+      for (let dy = 0; dy < (long ? 2 : size); dy++) for (let dx = 0; dx < size; dx++) taken.add(i + dy * map.width + dx)
       const kinds = DETAILS.get(thing)
       const other = kinds && Math.floor(chance(x, y, 4) * (kinds + 1))
-      objects.push({ tile: other ? `${thing}:${other}` : thing, x, y })
+      if (long) objects.push({ tile: 'bed:long', x, y: y + 1 })
+      else objects.push({ tile: other ? `${thing}:${other}` : thing, x, y: y + size - 1, ...(size > 1 && { size }) })
     }
     const radius = object && LIGHTS[object]
     if (radius) lights.push({ x, y, radius })
@@ -165,5 +183,6 @@ export function arrange(map: MapView): Arranged {
     join(edge, 'fog', x, y, known)
     fog.push(...edge.filter((p) => p.tile !== 'fog'))
   })
+  objects.sort((a, b) => a.y - b.y)
   return { ground, objects, fog, lights }
 }

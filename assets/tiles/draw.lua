@@ -651,6 +651,13 @@ thing("bed", function()
   rect(6, 14, 20, 3, R.red[5]); rect(6, 17, 20, 1, R.red[1]); for i = 0, 4 do px(8 + i * 4, 15, R.brass[5]) end
   box(4, 28, 24, 3, R.wood, 4)
 end, { 17, 28, 14, 4 })
+thing("bed:long", function()
+  box(3, 6, 26, 56, R.wood, 3); box(3, 6, 26, 6, R.wood, 4); rect(5, 12, 22, 46, R.paper[5])
+  box(7, 13, 18, 11, R.snow, 4); rect(8, 21, 16, 2, R.snow[2]); rect(5, 25, 22, 1, R.paper[3])
+  for y = 26, 57 do for x = 5, 26 do px(x, y, tone(R.red, .52 + sin((x + y * .4) * .8) * .09 - (x - 5) * .008, x, y, .4)) end end
+  rect(5, 26, 22, 5, R.red[5]); rect(5, 31, 22, 1, R.red[1]); for i = 0, 5 do px(7 + i * 4, 28, R.brass[5]) end
+  box(3, 57, 26, 5, R.wood, 4)
+end, { 17, 59, 15, 4 }, true)
 thing("chest", function()
   box(4, 16, 24, 12, R.wood, 3); planks(5, 17, 22, 10, 4, R.wood, 3)
   for y = 7, 15 do local k = y == 7 and 2 or y == 8 and 1 or 0; for x = 4 + k, 27 - k do px(x, y, tone(R.wood, .85 - (y - 7) * .06, x, y, .3)) end end

@@ -1,4 +1,7 @@
 <script lang="ts">
+  import Diorama from '../lib/Diorama.svelte'
+  import Token from '../lib/Token.svelte'
+  import { PLAYER } from '../lib/people'
   import { type AdventureInfo, type Lang, codeOf, createAdventure, listAdventures } from '../lib/api'
   import { label, t } from '../lib/i18n'
 
@@ -32,6 +35,7 @@
   }
 </script>
 
+<div class="home">
 <main>
   <header>
     <h1>{t(lang, 'home.title')}</h1>
@@ -66,9 +70,9 @@
       {#each games as g (g.id)}
         <li>
           <button onclick={() => onopen(g.id)}>
+            <Token {lang} name={g.character} colour={PLAYER} you />
             <span class="name">{g.title}</span>
-            <span class="when">{day(g.updated_at)}</span>
-            <span>{t(lang, 'home.turns', { name: g.character, count: g.turns })}</span>
+            <span class="when">{t(lang, 'home.turns', { name: g.character, count: g.turns })}, {day(g.updated_at)}</span>
           </button>
         </li>
       {/each}
@@ -77,14 +81,25 @@
     <p>{t(lang, 'home.empty')}</p>
   {/if}
 </main>
+<aside><Diorama /></aside>
+</div>
 
 <style>
+  .home {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) clamp(300px, 41vw, 760px);
+    height: 100%;
+  }
+  aside {
+    position: relative;
+    border-left: 2px solid var(--ink);
+  }
   main {
     display: grid;
     align-content: start;
-    gap: 32px;
-    max-width: 1000px;
-    padding: 40px 56px;
+    gap: 28px;
+    padding: 40px;
+    overflow: auto;
   }
   header {
     display: flex;
@@ -106,27 +121,33 @@
     font-size: 16px;
     color: var(--soft);
   }
-  li + li {
-    border-top: 1px solid var(--line);
+  ul {
+    display: grid;
+    gap: 10px;
   }
   li button {
     display: grid;
-    grid-template-columns: minmax(0, 1fr) auto;
-    gap: 2px 24px;
+    grid-template-columns: auto minmax(0, 1fr);
+    gap: 1px 16px;
+    align-items: center;
     width: 100%;
-    padding: 18px 16px;
+    padding: 4px 8px;
+    border: 8px solid;
+    border-image: url('../assets/ui/inset.png') 4 fill / 8px;
+    image-rendering: pixelated;
     text-align: left;
     overflow-wrap: anywhere;
   }
+  li button > :global(:first-child) {
+    grid-row: span 2;
+  }
   li button:hover {
-    background: var(--deep);
+    border-image-source: url('../assets/ui/felt.png');
   }
   .name {
     font: 700 25px/1.2 var(--serif);
   }
   .when {
-    grid-row: span 2;
-    align-self: center;
     color: var(--soft);
   }
 </style>

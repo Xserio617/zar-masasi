@@ -2,12 +2,11 @@ import positions from '../assets/tiles.json'
 import sheet from '../assets/tiles.png'
 
 export const TILE = 32
-export { sheet }
+const places = positions as unknown as Record<string, [x: number, y: number, height: number]>
 
-export function tileAt(name: string): [number, number] | undefined {
-  return (positions as unknown as Record<string, [number, number]>)[name]
-}
+export const placeOf = (name: string) => places[name]
 
 const image = new Image()
 image.src = sheet
 export const loaded = new Promise<HTMLImageElement>((done) => image.addEventListener('load', () => done(image)))
+export { sheet }

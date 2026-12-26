@@ -1,6 +1,7 @@
 <script lang="ts">
   import { untrack } from 'svelte'
   import attribution from '../../ATTRIBUTION.md?raw'
+  import Diorama from '../lib/Diorama.svelte'
   import { type Lang, type Settings, type Setup, codeOf, saveSetup, testConnection } from '../lib/api'
   import { label, t } from '../lib/i18n'
 
@@ -57,16 +58,6 @@
 </script>
 
 <div class="setup">
-  <aside>
-    <h1>{t(lang, 'app.name')}</h1>
-    <div class="about">
-      <p>{t(lang, 'app.about')}</p>
-      <details>
-        <summary>{t(lang, 'setup.licence')}</summary>
-        <p>{attribution.replace(/^#.*\n+/, '')}</p>
-      </details>
-    </div>
-  </aside>
   <form
     onsubmit={(e) => {
       e.preventDefault()
@@ -120,26 +111,42 @@
     <p role="status">{busy ? t(lang, 'setup.testing') : result}</p>
     {#if error}<p class="error" role="alert">{label(lang, 'error', error)}</p>{/if}
   </form>
+  <aside>
+    <Diorama />
+    <div class="about">
+      <h1>{t(lang, 'app.name')}</h1>
+      <p>{t(lang, 'app.about')}</p>
+      <details>
+        <summary>{t(lang, 'setup.licence')}</summary>
+        <p>{attribution.replace(/^#.*\n+/, '')}</p>
+      </details>
+    </div>
+  </aside>
 </div>
 
 <style>
   .setup {
     display: grid;
-    grid-template-columns: minmax(280px, 5fr) 7fr;
-    min-height: 100%;
+    grid-template-columns: minmax(0, 1fr) clamp(300px, 41vw, 760px);
+    height: 100%;
   }
   aside {
-    display: flex;
-    flex-direction: column;
-    justify-content: space-between;
-    gap: 32px;
-    padding: 56px 48px;
-    background: var(--walnut);
+    position: relative;
+    display: grid;
+    align-content: end;
+    padding: 24px;
+    border-left: 2px solid var(--ink);
   }
   .about {
+    position: relative;
     display: grid;
-    gap: 16px;
-    max-width: 36ch;
+    gap: 10px;
+    max-height: 70vh;
+    overflow: auto;
+    padding: 8px 14px;
+    border: 14px solid;
+    border-image: url('../assets/ui/tray.png') 7 fill / 14px;
+    image-rendering: pixelated;
   }
   details p {
     margin-top: 8px;
@@ -153,8 +160,9 @@
     display: grid;
     align-content: center;
     gap: 20px;
-    max-width: 640px;
-    padding: 40px 56px;
+    max-width: 720px;
+    padding: 40px;
+    overflow: auto;
   }
   .pair {
     display: grid;

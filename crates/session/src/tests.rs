@@ -1,7 +1,7 @@
 //! Tests of the private pieces: tools and prompt.
 use serde_json::{Value, json};
 use zar_ai::ToolCall;
-use zar_rules::{Character, Dice, ItemKind, Life};
+use zar_rules::{Character, Dice, ItemIcon, ItemKind, Life};
 
 use crate::{
     Fact, FactKind, GameEvent, GameState, Lang,
@@ -180,6 +180,32 @@ fn story_items_have_a_name_and_no_rules() {
     let (_, e) = run(&mut s, "take_item", json!({"item":"PASLI ANAHTAR","count":1})).unwrap();
     assert_eq!(e, Some(GameEvent::ItemLost { item: "Paslı Anahtar".into(), count: 1 }));
     assert!(s.character.story_items.is_empty());
+}
+
+#[test]
+fn story_items_get_one_of_the_drawn_icons() {
+    let mut s = state();
+    run(&mut s, "give_story_item", json!({"name":"Mektup","note":"","icon":"letter"})).unwrap();
+    // The icon is only a picture, so a wrong one must not cost the turn.
+    run(&mut s, "give_story_item", json!({"name":"Taç","note":"","icon":"crown_of_doom"})).unwrap();
+    run(&mut s, "give_story_item", json!({"name":"Bez","note":""})).unwrap();
+    let icons: Vec<_> = s.character.story_items.iter().map(|i| i.icon).collect();
+    assert_eq!(icons, [ItemIcon::Letter, ItemIcon::Bundle, ItemIcon::Bundle]);
+    assert_eq!(serde_json::to_value(&s.character.story_items[0]).unwrap()["icon"], "letter");
+    let spec = specs().into_iter().find(|t| t.name == "give_story_item").unwrap();
+    assert_eq!(
+        spec.input_schema["properties"]["icon"]["enum"].as_array().unwrap().len(),
+        ItemIcon::ALL.len()
+    );
+}
+
+#[test]
+fn story_items_saved_without_an_icon_open() {
+    let mut s = state();
+    run(&mut s, "give_story_item", json!({"name":"Mektup","note":"","icon":"bundle"})).unwrap();
+    let mut old = serde_json::to_value(&s).unwrap();
+    old["character"]["story_items"][0].as_object_mut().unwrap().remove("icon").unwrap();
+    assert_eq!(serde_json::from_value::<GameState>(old).unwrap(), s);
 }
 
 #[test]

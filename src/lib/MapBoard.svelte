@@ -1,7 +1,10 @@
 <script lang="ts">
   import type { Lang, MapView, Spot } from './api'
+  import { arrange } from './blocks'
   import { label, t } from './i18n'
-  import { TILE, loaded, tileAt } from './tiles'
+  import { S, paintMap } from './paint'
+  import { DEAD, PLAYER, colourOf, letterOf } from './people'
+  import { loaded } from './tiles'
 
   interface Props {
     lang: Lang
@@ -12,9 +15,6 @@
   }
   let { lang, map, player, busy, onwalk }: Props = $props()
 
-  // Twice the drawing size keeps names on the tokens sharp.
-  const S = TILE * 2
-  const COLOURS = ['#8f3438', '#7a5227', '#5b4a86', '#3f6b3a', '#8a5a1f', '#4b5f72']
   const STEPS: Record<string, [number, number]> = {
     ArrowUp: [0, -1],
     ArrowDown: [0, 1],
@@ -55,56 +55,73 @@
     walk({ x: map.player.x + step[0], y: map.player.y + step[1] })
   }
 
-  function draw(c: CanvasRenderingContext2D, image: HTMLImageElement) {
-    c.imageSmoothingEnabled = false
-    c.fillStyle = '#0b1c16'
-    c.fillRect(0, 0, map.width * S, map.height * S)
-    map.cells.forEach((cell, i) => {
-      if (!cell) return
-      const x = (i % map.width) * S
-      const y = Math.floor(i / map.width) * S
-      for (const name of [cell.ground, cell.object]) {
-        const from = name && tileAt(name)
-        if (from) c.drawImage(image, from[0], from[1], TILE, TILE, x, y, S, S)
-      }
-      c.strokeStyle = '#0a141040'
-      c.lineWidth = 1
-      c.strokeRect(x + 0.5, y + 0.5, S - 1, S - 1)
-    })
-    if (canWalk && under) {
-      c.fillStyle = '#f1ead659'
-      c.fillRect(under.x * S + 4, under.y * S + 4, S - 8, S - 8)
-    }
-    const token = (at: Spot, name: string, colour: string, ring: string) => {
-      const [x, y] = [at.x * S + S / 2, at.y * S + S / 2]
-      for (const [r, fill, shift] of [
-        [27, '#0008', 3],
-        [27, ring, 0],
-        [23, colour, 0],
-      ] as const) {
-        c.fillStyle = fill
-        c.beginPath()
-        c.arc(x + shift, y + shift, r, 0, 7)
-        c.fill()
-      }
-      c.fillStyle = '#fff'
-      c.font = '800 29px Alegreya, serif'
-      c.textAlign = 'center'
-      c.textBaseline = 'middle'
-      c.fillText([...name.trim()][0]?.toLocaleUpperCase(lang) ?? '', x, y + 1)
-    }
-    for (const p of map.people) {
-      const n = [...p.name].reduce((sum, ch) => sum + ch.codePointAt(0)!, 0)
-      token(p, p.name, p.alive ? COLOURS[n % COLOURS.length] : '#4a4a4a', '#241710')
-    }
-    token(map.player, player, '#2f7d8c', '#f1ead6')
-  }
-  $effect(() => {
-    if (!canvas || !sheet) return
+  /** The map without people, painted again only when the map changes. */
+  const board = $derived.by(() => {
+    if (!sheet) return
+    const canvas = document.createElement('canvas')
     canvas.width = map.width * S
     canvas.height = map.height * S
     const c = canvas.getContext('2d')
-    if (c) draw(c, sheet)
+    if (!c) return
+    paintMap(c, sheet, map, arrange(map))
+    return canvas
+  })
+
+  function corners(c: CanvasRenderingContext2D, { x, y }: Spot, colour: string) {
+    const [l, r, k] = [5, S - 5, 15]
+    c.strokeStyle = colour
+    c.lineWidth = 5
+    c.beginPath()
+    for (const [px, py, dx, dy] of [
+      [l, l, k, k],
+      [r, l, -k, k],
+      [l, r, k, -k],
+      [r, r, -k, -k],
+    ]) {
+      c.moveTo(x * S + px + dx, y * S + py)
+      c.lineTo(x * S + px, y * S + py)
+      c.lineTo(x * S + px, y * S + py + dy)
+    }
+    c.stroke()
+  }
+  function token(c: CanvasRenderingContext2D, at: Spot, name: string, colour: string, rim: [string, string]) {
+    const [x, y] = [at.x * S + S / 2, at.y * S + S / 2]
+    const disc = (r: number, fill: string, dx = 0, dy = 0) => {
+      c.fillStyle = fill
+      c.beginPath()
+      c.arc(x + dx, y + dy, r, 0, 7)
+      c.fill()
+    }
+    disc(29, '#0007', 3, 6)
+    disc(29, '#15111a')
+    disc(27, rim[1])
+    disc(26, rim[0], -0.5, -1)
+    disc(21, '#15111a')
+    disc(19.5, colour)
+    c.fillStyle = '#fff'
+    c.font = '800 28px Alegreya, serif'
+    c.textAlign = 'center'
+    c.textBaseline = 'middle'
+    c.fillText(letterOf(name, lang), x, y + 1)
+  }
+  $effect(() => {
+    if (!canvas || !board) return
+    canvas.width = map.width * S
+    canvas.height = map.height * S
+    const c = canvas.getContext('2d')
+    if (!c) return
+    c.drawImage(board, 0, 0)
+    // The squares only matter where one can walk.
+    c.fillStyle = '#f6ecd00a'
+    c.strokeStyle = '#120d1826'
+    c.lineWidth = 2
+    for (const { x, y } of map.reach) {
+      c.strokeRect(x * S, y * S, S, S)
+      if (!busy) c.fillRect(x * S + 1, y * S + 1, S - 2, S - 2)
+    }
+    if (canWalk && under) corners(c, under, '#ffe08a')
+    for (const p of map.people) token(c, p, p.name, p.alive ? colourOf(p.name) : DEAD, ['#b98147', '#5a3420'])
+    token(c, map.player, player, PLAYER, ['#ffe08a', '#a8752c'])
   })
 </script>
 
@@ -152,13 +169,14 @@
   }
   .caption {
     position: absolute;
-    left: 0;
-    bottom: 0;
-    max-width: 100%;
-    padding: 4px 14px;
-    background: var(--deep);
-    border-top-right-radius: 6px;
-    font: 700 19px var(--serif);
+    bottom: -20px;
+    max-width: 90%;
+    padding: 0 10px 2px;
+    border: 4px solid;
+    border-image: url('../assets/ui/brass.png') 4 fill / 6px;
+    image-rendering: pixelated;
+    color: #24150c;
+    font: 700 17px/1.2 var(--serif);
     pointer-events: none;
   }
 </style>

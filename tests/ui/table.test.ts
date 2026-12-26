@@ -54,8 +54,7 @@ test('text and rolls appear as they arrive, then the turn is kept', async () => 
   p.settle().ok({ view: hurt, turn: done })
   await waitFor(() => expect(box().value).toBe(''))
   expect(story().match(/fısıldaşıyor/g)).toHaveLength(1)
-  await fireEvent.click(screen.getByRole('tab', { name: 'Karakter' }))
-  expect(screen.getByRole('tabpanel').textContent).toMatch(/5\s*\/ 12\s+can/)
+  expect(screen.getByRole('group', { name: 'Durum' }).textContent).toMatch(/5\s*\/ 12\s+can/)
 })
 
 test('advantage shows both dice', async () => {
@@ -178,11 +177,49 @@ test('an adventure that cannot be opened offers the way back', async () => {
 const tab = (name: string) => fireEvent.click(screen.getByRole('tab', { name }))
 const press = (name: string | RegExp) => fireEvent.click(screen.getByRole('button', { name }))
 
-test('story items are in the bag with their note', async () => {
+test('picking something in the bag tells what it is', async () => {
   await open({})
-  const panel = screen.getByRole('tabpanel').textContent!
-  expect(panel).toContain('Paslı Anahtar')
-  expect(panel).toContain('Üstünde tilki var')
+  const panel = () => screen.getByRole('tabpanel').textContent!
+  expect(panel()).toContain('Cirit')
+  await press('Büyük kılıç')
+  expect(panel()).toMatch(/2d6/)
+  expect(panel()).not.toContain('Cirit')
+  await press('Paslı Anahtar')
+  expect(panel()).toContain('Üstünde tilki var')
+  expect(screen.getByRole('button', { name: 'Paslı Anahtar' }).getAttribute('aria-pressed')).toBe('true')
+})
+
+test('a pile says how many there are', async () => {
+  await open({})
+  expect(screen.getByRole('button', { name: 'Cirit, 8 tane' })).toBeTruthy()
+})
+
+test('a used up thing leaves the bag without leaving a hole', async () => {
+  const after = view()
+  after.character.story_items = []
+  await open({ take_turn: () => ({ view: after, turn: turn({ no: 2 }) }) })
+  await press('Paslı Anahtar')
+  await write('Anahtarı veriyorum')
+  await enter()
+  await waitFor(() => expect(screen.queryByRole('button', { name: 'Paslı Anahtar' })).toBeNull())
+  expect(screen.getByRole('tabpanel').textContent).toContain('Cirit')
+})
+
+test('an empty bag says so', async () => {
+  const bare = view()
+  bare.character.items = []
+  bare.character.story_items = []
+  await open({}, saved({ view: bare }))
+  expect(screen.getByRole('tabpanel').textContent).toContain('Çantan boş')
+})
+
+test('health, armour and gold are always in sight', async () => {
+  await open({})
+  await tab('Günlük')
+  const strip = screen.getByRole('group', { name: 'Durum' }).textContent!
+  expect(strip).toMatch(/12\s*\/ 12/)
+  expect(strip).toMatch(/16/)
+  expect(strip).toMatch(/4/)
 })
 
 test('found and lost items are told', async () => {

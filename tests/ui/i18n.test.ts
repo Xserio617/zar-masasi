@@ -12,7 +12,9 @@ test('both languages have the same texts', () => {
 })
 
 test('every error code and drawing has a text', () => {
-  for (const key of [...codes.map((c) => `error.${c}`), ...Object.keys(tiles).map((n) => `tile.${n}`)]) {
+  // Names with a colon are edges and variants of another drawing.
+  const names = Object.keys(tiles).filter((n) => !n.includes(':') && n !== 'fog')
+  for (const key of [...codes.map((c) => `error.${c}`), ...names.map((n) => `tile.${n}`)]) {
     expect(tr, key).toHaveProperty([key])
   }
 })

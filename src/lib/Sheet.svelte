@@ -1,7 +1,9 @@
 <script lang="ts">
+  import Bag from './Bag.svelte'
+  import Token from './Token.svelte'
   import type { Ability, JournalEdit, Lang, PlayerView } from './api'
   import { label, t } from './i18n'
-  import { sheet, tileAt } from './tiles'
+  import { DEAD, colourOf } from './people'
 
   interface Props {
     lang: Lang
@@ -26,10 +28,6 @@
   const modifier = (score: number) => {
     const m = Math.floor((score - 10) / 2)
     return m < 0 ? `−${-m}` : `+${m}`
-  }
-  const icon = (kind: string) => {
-    const at = tileAt(kind)
-    return at && `background-image:url("${sheet}");background-position:${-2 * at[0]}px ${-2 * at[1]}px`
   }
   const same = (a: Entry, b?: Entry) => JSON.stringify(a) === JSON.stringify(b)
   // Closed records sink below the ones that still matter.
@@ -91,42 +89,12 @@
     >
   {/each}
 </div>
-<div class="panel" id="panel" role="tabpanel" aria-labelledby="tab-{tab}">
+<div class={['panel', { bare: tab === 'bag' }]} id="panel" role="tabpanel" aria-labelledby="tab-{tab}">
   {#if tab === 'bag'}
-    <ul class="bag">
-      {#each c.items as item}
-        <li>
-          <div class="slot">
-            <i style={icon(item.kind)}></i>
-            {#if item.count > 1}<b>{item.count}</b>{/if}
-          </div>
-          {label(lang, 'tile', item.kind)}
-        </li>
-      {/each}
-    </ul>
-    {#if c.story_items.length}
-      <ul class="lines things">
-        {#each c.story_items as item (item.name)}
-          <li>
-            <i class="icon" style={icon('story_item')}></i>
-            <div><b>{item.name}</b><p>{item.note}</p></div>
-          </li>
-        {/each}
-      </ul>
-    {:else if !c.items.length}
-      <p>{t(lang, 'bag.empty')}</p>
-    {/if}
+    <Bag {lang} character={c} />
   {:else if tab === 'character'}
     <h2>{c.name}</h2>
     <p>{t(lang, 'sheet.class', { level: c.level })}</p>
-    <div class="vitals">
-      <div>
-        <b>{c.hp}</b> / {c.max_hp}
-        {t(lang, 'sheet.hp')}
-        <div class="bar"><i style:width="{(100 * c.hp) / c.max_hp}%"></i></div>
-      </div>
-      <div><b>{c.ac}</b> {t(lang, 'sheet.ac')}</div>
-    </div>
     {#if typeof c.life === 'object'}
       <p class="life">{t(lang, 'sheet.dying', c.life.dying)}</p>
     {:else if c.life === 'stable'}
@@ -134,7 +102,9 @@
     {/if}
     <div class="scores">
       {#each ABILITIES as a}
-        <span title={label(lang, 'ability', a)}><b>{modifier(c.abilities[a])}</b>{label(lang, 'short', a)}</span>
+        <div title={label(lang, 'ability', a)}>
+          <b>{modifier(c.abilities[a])}</b>{label(lang, 'short', a)}<small>{c.abilities[a]}</small>
+        </div>
       {/each}
     </div>
     <h3>{t(lang, 'sheet.skills')}</h3>
@@ -146,11 +116,14 @@
       })}
     </p>
   {:else if tab === 'people'}
-    <ul class="lines">
+    <ul class="lines people">
       {#each view.npcs as n (n.name)}
         <li>
+          <Token {lang} name={n.name} colour={n.alive ? colourOf(n.name) : DEAD} />
+          <div>
           <b>{n.name}</b>{#if !n.alive}&nbsp;({t(lang, 'people.dead')}){/if}
           <p>{[n.place, n.attitude, n.note].filter((s) => s.trim()).map((s) => s.replace(/\.$/, '')).join('. ')}</p>
+          </div>
         </li>
       {:else}
         <li>{t(lang, 'people.empty')}</li>
@@ -200,19 +173,27 @@
 <style>
   .tabs {
     display: flex;
-    padding: 0 10px;
-    border-bottom: 1px solid var(--line);
+    gap: 4px;
+    padding: 0 14px;
+    border-bottom: 2px solid var(--ink);
   }
   .tabs button {
-    padding: 11px 13px 9px;
-    border-bottom: 3px solid transparent;
+    margin-bottom: -2px;
+    padding: 7px 14px 8px;
+    border: 2px solid transparent;
+    border-bottom: 0;
     color: var(--soft);
+  }
+  .tabs button:hover {
+    color: var(--bone);
   }
   .tabs button:focus-visible {
     outline-offset: -3px;
   }
   .tabs [aria-selected='true'] {
-    border-color: var(--brass);
+    border-color: var(--ink);
+    background: var(--panel);
+    box-shadow: inset 0 3px var(--brass);
     color: var(--bone);
     font-weight: 700;
   }
@@ -220,79 +201,43 @@
     flex: 1;
     min-height: 0;
     overflow: auto;
-    padding: 18px 22px;
+    padding: 16px 18px;
+    background: var(--panel);
     overflow-wrap: anywhere;
   }
   h3 {
     margin: 20px 0 4px;
   }
-  .bag {
-    display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(88px, 1fr));
-    gap: 14px 10px;
-  }
-  .bag li {
-    font-size: 16px;
-    line-height: 1.2;
-    text-align: center;
-  }
-  .slot {
-    position: relative;
-    display: grid;
-    place-items: center;
-    aspect-ratio: 1;
-    margin-bottom: 5px;
-    border-radius: var(--radius);
-    background: var(--walnut);
-    box-shadow: inset 0 3px 8px #1b0d06;
-  }
-  .slot i,
-  .icon {
-    width: 64px;
-    height: 64px;
-    background-size: 512px 384px;
-    image-rendering: pixelated;
-  }
-  .slot b {
-    position: absolute;
-    right: 7px;
-    bottom: 3px;
-  }
-  .vitals {
-    display: grid;
-    grid-template-columns: 1fr auto;
-    align-items: end;
-    gap: 20px;
-    margin: 12px 0 18px;
-  }
-  .vitals b {
-    font-size: 32px;
-    line-height: 1;
-  }
-  .bar {
-    height: 10px;
-    margin-top: 7px;
-    border-radius: 5px;
-    background: var(--felt);
+  .bare {
+    padding: 0;
     overflow: hidden;
   }
-  .bar i {
-    display: block;
-    height: 100%;
-    background: var(--wine);
-  }
   .life {
-    margin-bottom: 16px;
+    margin-top: 12px;
     font-weight: 700;
   }
   .scores {
     display: grid;
     grid-template-columns: repeat(6, 1fr);
-    text-align: center;
+    gap: 6px;
+    margin-top: 14px;
+  }
+  .scores div {
+    display: grid;
+    justify-items: center;
+    border: 10px solid;
+    border-image: url('../assets/ui/slot.png') 5 fill / 10px;
+    image-rendering: pixelated;
+    font-size: 16px;
+    line-height: 1.15;
   }
   .scores b {
-    display: block;
-    font-size: 21px;
+    font: 700 25px/1.1 var(--serif);
+    font-variant-numeric: lining-nums;
+  }
+  small {
+    color: var(--soft);
+    font-size: 15px;
   }
   .usage {
     margin-top: 20px;
@@ -306,16 +251,13 @@
     display: grid;
     gap: 12px;
   }
-  .things {
-    margin-top: 18px;
-  }
-  .things li {
+  .people li {
     display: flex;
-    align-items: center;
     gap: 12px;
   }
-  .icon {
-    flex: none;
+  .lines li + li {
+    padding-top: 12px;
+    border-top: 1px solid var(--line);
   }
   .panel h3 {
     margin-bottom: 8px;

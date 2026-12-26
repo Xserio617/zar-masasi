@@ -2,6 +2,7 @@
   import { onDestroy, tick } from 'svelte'
   import Events from '../lib/Events.svelte'
   import MapBoard from '../lib/MapBoard.svelte'
+  import Status from '../lib/Status.svelte'
   import Sheet from '../lib/Sheet.svelte'
   import {
     type GameEvent,
@@ -137,12 +138,12 @@
   }
 </script>
 
-{#snippet passage(p: Live)}
+{#snippet passage(p: Live, now = false)}
   {#each p.events as e}
     {#if e.type === 'scene_changed'}<h2>{e.title}</h2>{/if}
   {/each}
   <p class="you">{p.player}</p>
-  <Events {lang} events={p.events} />
+  <Events {lang} events={p.events} things={view?.character.story_items ?? []} live={now} />
   {#each p.narration.split(/\n\s*\n/).filter((s) => s.trim()) as part}<p class="told">{part}</p>{/each}
 {/snippet}
 
@@ -160,7 +161,7 @@
       <div class="story" role="log" aria-busy={!!live} bind:this={log}>
         {#each turns as turn (turn.no)}{@render passage(turn)}{/each}
         {#if live}
-          {@render passage(live)}
+          {@render passage(live, true)}
           {#if !live.narration}<p class="waiting">{t(lang, 'table.waiting')}</p>{/if}
         {/if}
         {#if fresh}
@@ -208,11 +209,14 @@
       </div>
     </main>
     <aside>
+      <div class="place">
       {#if view.map}
         <MapBoard {lang} map={view.map} player={view.character.name} busy={!!live || walking} onwalk={walk} />
       {:else}
         <p class="nomap">{t(lang, 'map.none')}</p>
       {/if}
+      </div>
+      <Status {lang} character={view.character} />
       <Sheet {lang} {view} busy={!!live || walking} onedit={edit} />
     </aside>
   </div>
@@ -230,6 +234,10 @@
     grid-template-columns: minmax(0, 1fr) clamp(380px, 41vw, 760px);
     height: 100%;
   }
+  main {
+    /* On a wide screen the text stays readable and in the middle. */
+    --side: max(40px, (100% - 760px) / 2);
+  }
   main,
   aside {
     display: flex;
@@ -237,22 +245,35 @@
     min-height: 0;
   }
   aside {
+    border-left: 2px solid var(--ink);
     background: var(--deep);
   }
+  .place {
+    margin: 10px 10px 8px;
+    border: 14px solid;
+    border-image: url('../assets/ui/rim.png') 7 / 14px;
+    background: #0a1612 content-box;
+    image-rendering: pixelated;
+  }
   nav {
-    padding: 10px 40px 0;
+    padding: 12px var(--side) 0;
   }
   nav button,
   .hints button {
     padding: 4px 0;
+    color: var(--soft);
     text-decoration: underline;
     text-decoration-thickness: 1px;
     text-underline-offset: 3px;
   }
+  nav button:hover,
+  .hints button:hover:enabled {
+    color: var(--bone);
+  }
   .story {
     flex: 1;
     overflow: auto;
-    padding: 20px 40px;
+    padding: 20px var(--side);
     font: 20px/1.55 var(--serif);
     overflow-wrap: anywhere;
   }
@@ -272,8 +293,9 @@
   }
   .you {
     margin: 22px 0;
-    padding-left: 16px;
-    border-left: 3px solid var(--brass);
+    padding: 2px 0 2px 16px;
+    border-left: 4px solid var(--brass);
+    color: #f3dfae;
     font-family: var(--sans);
     white-space: pre-line;
   }
@@ -289,7 +311,7 @@
   .say {
     display: grid;
     gap: 8px;
-    padding: 12px 40px 16px;
+    padding: 12px var(--side) 16px;
   }
   .error,
   .end {
@@ -301,7 +323,7 @@
   }
   .box {
     display: flex;
-    align-items: end;
+    align-items: stretch;
     gap: 12px;
   }
   textarea {
@@ -321,7 +343,6 @@
     place-items: center;
     aspect-ratio: 20 / 14;
     padding: 24px;
-    background: var(--walnut);
     text-align: center;
   }
 </style>

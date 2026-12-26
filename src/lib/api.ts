@@ -23,6 +23,11 @@ export interface AdventureInfo {
   turns: number
   updated_at: number
 }
+export interface StoryItem {
+  name: string
+  note: string
+  icon: string
+}
 export interface Character {
   name: string
   species: string
@@ -35,7 +40,7 @@ export interface Character {
   ac: number
   life: Life
   items: { kind: string; count: number }[]
-  story_items: { name: string; note: string }[]
+  story_items: StoryItem[]
 }
 export interface Spot {
   x: number

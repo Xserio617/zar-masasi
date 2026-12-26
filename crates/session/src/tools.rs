@@ -1,7 +1,7 @@
 use serde::{Deserialize, de::DeserializeOwned};
 use serde_json::{Value, json};
 use zar_ai::{ToolCall, ToolSpec};
-use zar_rules::{Character, Dice, Item, ItemKind, Life, StoryItem, damage, heal};
+use zar_rules::{Character, Dice, Item, ItemIcon, ItemKind, Life, StoryItem, damage, heal};
 
 use crate::{
     Cell, Fact, FactKind, GameEvent, GameState, Ground, Map, Npc, Object, Person, Scene, Secret, Spot,
@@ -45,6 +45,7 @@ pub(crate) fn specs() -> Vec<ToolSpec> {
         }})
     };
     let kinds = ItemKind::ALL.map(ItemKind::name);
+    let icons: Vec<_> = ItemIcon::ALL.iter().map(|i| i.name()).collect();
     let mut effects = vec![
         tool(
             "damage",
@@ -88,8 +89,8 @@ pub(crate) fn specs() -> Vec<ToolSpec> {
         tool(
             "give_story_item",
             "Put any other thing into the bag, such as a key or a letter. It has no effect on the rules. The \
-             player sees the note.",
-            json!({"name": text(), "note": text()}),
+             player sees the note. icon is the drawing that fits it best; bundle fits anything.",
+            json!({"name": text(), "note": text(), "icon": {"type": "string", "enum": icons}}),
             &[],
         ),
         tool(
@@ -340,6 +341,8 @@ struct ItemInput {
 struct StoryItemInput {
     name: String,
     note: String,
+    #[serde(default)]
+    icon: String,
 }
 
 #[derive(Deserialize)]
@@ -490,7 +493,7 @@ pub(crate) fn apply(
             Ok((format!("Put {count} {item} into the bag."), Some(GameEvent::ItemGained { item, count })))
         }
         "give_story_item" => {
-            let StoryItemInput { name, note } = parse(input)?;
+            let StoryItemInput { name, note, icon } = parse(input)?;
             let name = filled(&name, "name")?;
             if item_kind(&name).is_some() {
                 return Err("the rules know that item; use give_item".to_owned());
@@ -499,7 +502,8 @@ pub(crate) fn apply(
             if items.iter().any(|i| same_name(&i.name, &name)) {
                 return Err(format!("{name} is already in the bag"));
             }
-            items.push(StoryItem { name: name.clone(), note });
+            let icon = ItemIcon::ALL.into_iter().find(|i| i.name() == icon.trim()).unwrap_or_default();
+            items.push(StoryItem { name: name.clone(), note, icon });
             Ok((format!("Put {name} into the bag."), Some(GameEvent::ItemGained { item: name, count: 1 })))
         }
         "take_item" => {

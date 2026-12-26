@@ -99,11 +99,105 @@ pub struct Item {
     pub count: u32,
 }
 
+/// The picture of a story item. The DM picks one; it changes nothing else.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ItemIcon {
+    #[default]
+    Bundle,
+    Key,
+    Letter,
+    Scroll,
+    Book,
+    Map,
+    Potion,
+    Ring,
+    Amulet,
+    Gem,
+    Coin,
+    Pouch,
+    Blade,
+    Shield,
+    Torch,
+    Rope,
+    Tool,
+    Food,
+    Drink,
+    Herb,
+    Bone,
+    Cloth,
+    Mask,
+    Idol,
+    Box,
+}
+
+impl ItemIcon {
+    pub const ALL: [Self; 25] = [
+        Self::Bundle,
+        Self::Key,
+        Self::Letter,
+        Self::Scroll,
+        Self::Book,
+        Self::Map,
+        Self::Potion,
+        Self::Ring,
+        Self::Amulet,
+        Self::Gem,
+        Self::Coin,
+        Self::Pouch,
+        Self::Blade,
+        Self::Shield,
+        Self::Torch,
+        Self::Rope,
+        Self::Tool,
+        Self::Food,
+        Self::Drink,
+        Self::Herb,
+        Self::Bone,
+        Self::Cloth,
+        Self::Mask,
+        Self::Idol,
+        Self::Box,
+    ];
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Bundle => "bundle",
+            Self::Key => "key",
+            Self::Letter => "letter",
+            Self::Scroll => "scroll",
+            Self::Book => "book",
+            Self::Map => "map",
+            Self::Potion => "potion",
+            Self::Ring => "ring",
+            Self::Amulet => "amulet",
+            Self::Gem => "gem",
+            Self::Coin => "coin",
+            Self::Pouch => "pouch",
+            Self::Blade => "blade",
+            Self::Shield => "shield",
+            Self::Torch => "torch",
+            Self::Rope => "rope",
+            Self::Tool => "tool",
+            Self::Food => "food",
+            Self::Drink => "drink",
+            Self::Herb => "herb",
+            Self::Bone => "bone",
+            Self::Cloth => "cloth",
+            Self::Mask => "mask",
+            Self::Idol => "idol",
+            Self::Box => "box",
+        }
+    }
+}
+
 /// Something that matters to the story and has no effect on the rules.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct StoryItem {
     pub name: String,
     pub note: String,
+    #[serde(default)]
+    pub icon: ItemIcon,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]

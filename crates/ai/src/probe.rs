@@ -19,6 +19,7 @@ pub async fn probe(m: &dyn Model) -> Result<Probe, AiError> {
             input_schema: json!({"type": "object", "properties": {}}),
         }],
         items: vec![Item::User("Call the ping tool now. Do not write anything else.".to_owned())],
+        think: false,
     };
     match m.reply(&request, &|_| {}).await {
         Ok(reply) if reply.message.tool_calls.iter().any(|c| c.name == "ping") => Ok(Probe::Ready),

@@ -27,6 +27,7 @@ pub fn request(items: Vec<Item>) -> Request {
             input_schema: json!({"type":"object"}),
         }],
         items,
+        think: true,
     }
 }
 

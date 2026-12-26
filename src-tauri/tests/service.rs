@@ -44,6 +44,9 @@ fn settings(provider: ProviderKind, base_url: &str) -> Settings {
 fn anthropic() -> Settings {
     settings(ProviderKind::Anthropic, "")
 }
+fn deepseek() -> Settings {
+    settings(ProviderKind::Deepseek, "")
+}
 fn router(url: &str) -> Settings {
     settings(ProviderKind::OpenaiCompat, url)
 }
@@ -100,6 +103,7 @@ fn account_is_bound_to_origin() {
         "openai_compat:http://localhost:11434"
     );
     assert_ne!(account(&router("https://a.com")).unwrap(), account(&router("https://b.com")).unwrap());
+    assert_eq!(account(&deepseek()).unwrap(), "deepseek:https://api.deepseek.com");
     assert_eq!(code(account(&router("nonsense"))), "insecure_url");
 }
 
@@ -137,7 +141,10 @@ fn saving_without_a_key_keeps_the_old_one() {
 fn setup_problems_have_codes() {
     let f = fixture();
     let model = |s: Settings, k: Option<String>| f.service.model(&s, k).map(|_| ());
-    assert_eq!(code(model(anthropic(), None)), "missing_key");
+    for s in [anthropic(), deepseek()] {
+        assert_eq!(code(model(s.clone(), None)), "missing_key");
+        assert!(model(s, Some(KEY.into())).is_ok());
+    }
     assert!(model(anthropic(), Some(KEY.into())).is_ok());
     assert!(model(router("http://localhost:11434/v1"), None).is_ok());
     assert_eq!(code(model(router("http://example.com"), None)), "insecure_url");

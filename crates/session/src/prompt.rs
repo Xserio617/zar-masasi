@@ -149,5 +149,5 @@ pub(crate) fn build(state: &GameState, history: &[PastTurn], input: &str, note: 
         .flat_map(|t| [Item::User(t.player.clone()), Item::AssistantText(t.narration.clone())])
         .collect();
     items.push(Item::User(input.to_owned()));
-    Request { system: s, tools: tools::specs(), items }
+    Request { system: s, tools: tools::specs(), items, think: true }
 }

@@ -50,6 +50,8 @@ pub struct Request {
     pub system: String,
     pub tools: Vec<ToolSpec>,
     pub items: Vec<Item>,
+    /// Whether to reason before answering, where the provider lets us choose.
+    pub think: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]

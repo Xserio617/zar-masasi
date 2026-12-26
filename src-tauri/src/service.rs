@@ -13,7 +13,7 @@ use zar_storage::{AdventureInfo, ProviderKind, SavedTurn, Settings, Store};
 
 use crate::{
     error::AppError,
-    keys::{ANTHROPIC_URL, KeyVault, account},
+    keys::{ANTHROPIC_URL, DEEPSEEK_URL, KeyVault, account},
 };
 
 #[derive(Clone, Debug, Serialize)]
@@ -112,6 +112,10 @@ impl Service {
             None => self.vault.get(&account(s)?)?,
         };
         Ok(match s.provider {
+            ProviderKind::Deepseek => {
+                let key = key.ok_or(AppError::new("missing_key"))?;
+                Box::new(OpenAiCompat::deepseek(DEEPSEEK_URL, &key, model)?)
+            }
             ProviderKind::Anthropic => {
                 let key = key.ok_or(AppError::new("missing_key"))?;
                 Box::new(Anthropic::new(ANTHROPIC_URL, &key, model)?)

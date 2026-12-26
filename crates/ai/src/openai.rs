@@ -15,6 +15,8 @@ pub struct OpenAiCompat {
     url: Url,
     auth: Option<HeaderValue>,
     model: String,
+    /// Whether the service knows the `thinking` field. Others may refuse it.
+    thinking: bool,
 }
 
 impl OpenAiCompat {
@@ -24,7 +26,13 @@ impl OpenAiCompat {
             client: client()?,
             auth: key.map(|k| secret(&format!("Bearer {k}"))).transpose()?,
             model: model.to_owned(),
+            thinking: false,
         })
+    }
+
+    /// DeepSeek's own service, which can switch reasoning on and off.
+    pub fn deepseek(base_url: &str, key: &str, model: &str) -> Result<Self, AiError> {
+        Ok(Self { thinking: true, ..Self::new(base_url, Some(key), model)? })
     }
 
     fn body(&self, req: &Request) -> Value {
@@ -46,6 +54,9 @@ impl OpenAiCompat {
             "stream_options": {"include_usage": true},
             "messages": messages,
         });
+        if self.thinking {
+            body["thinking"] = json!({"type": if req.think { "enabled" } else { "disabled" }});
+        }
         if !req.tools.is_empty() {
             body["tools"] = req
                 .tools

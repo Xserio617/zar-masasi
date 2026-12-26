@@ -14,6 +14,7 @@ use zar_session::{GameEvent, GameState, Lang, TurnOutcome};
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum ProviderKind {
+    Deepseek,
     Anthropic,
     OpenaiCompat,
 }

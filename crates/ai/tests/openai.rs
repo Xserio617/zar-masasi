@@ -193,3 +193,24 @@ fn rejects_plain_http() {
     assert_eq!(new("http://example.com/v1"), Some(AiError::InsecureUrl));
     assert_eq!(new("http://localhost:11434/v1"), None);
 }
+
+async fn body_with(m: &OpenAiCompat, s: &MockServer, think: bool) -> Value {
+    let mut r = hello();
+    r.think = think;
+    send(m, &r).await.0.unwrap();
+    s.received_requests().await.unwrap().last().unwrap().body_json().unwrap()
+}
+
+#[tokio::test]
+async fn deepseek_switches_thinking() {
+    let s = server(200, done(&[chunk(json!({"content":"a"})), finish("stop")])).await;
+    let m = OpenAiCompat::deepseek(&s.uri(), "sk-TESTSECRET", "deepseek-flash").unwrap();
+    assert_eq!(body_with(&m, &s, true).await["thinking"]["type"], "enabled");
+    assert_eq!(body_with(&m, &s, false).await["thinking"]["type"], "disabled");
+}
+
+#[tokio::test]
+async fn others_never_get_the_thinking_field() {
+    let s = server(200, done(&[chunk(json!({"content":"a"})), finish("stop")])).await;
+    assert!(body_with(&model(&s), &s, true).await.get("thinking").is_none());
+}

@@ -3,6 +3,7 @@ use zar_storage::{ProviderKind, Settings};
 
 pub use crate::error::AppError;
 
+pub const DEEPSEEK_URL: &str = "https://api.deepseek.com";
 pub const ANTHROPIC_URL: &str = "https://api.anthropic.com";
 const SERVICE: &str = "zar-masasi";
 
@@ -15,6 +16,7 @@ pub trait KeyVault: Send + Sync {
 /// one address is never sent to another.
 pub fn account(s: &Settings) -> Result<String, AppError> {
     let (kind, address) = match s.provider {
+        ProviderKind::Deepseek => ("deepseek", DEEPSEEK_URL),
         ProviderKind::Anthropic => ("anthropic", ANTHROPIC_URL),
         ProviderKind::OpenaiCompat => ("openai_compat", s.base_url.trim()),
     };

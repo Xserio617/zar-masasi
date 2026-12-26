@@ -154,7 +154,7 @@ fn secrets_are_silent_until_revealed() {
     assert_eq!(e, None);
     assert!(text.contains('1'));
     let hidden = serde_json::to_string(&s.player_view()).unwrap();
-    assert!(!hidden.contains("hain"));
+    assert!(!hidden.contains("Kaptan"));
     refused(&s, "reveal_secret", json!({"id":9}));
     let (_, e) = run(&mut s, "reveal_secret", json!({"id":1})).unwrap();
     assert_eq!(e, Some(GameEvent::SecretRevealed { text: "Kaptan hain".into() }));
@@ -165,10 +165,10 @@ fn secrets_are_silent_until_revealed() {
 #[test]
 fn every_tool_has_a_closed_schema() {
     let names: Vec<_> = specs().iter().map(|t| t.name.clone()).collect();
-    assert_eq!(
-        names,
-        ["ability_check", "damage", "heal", "upsert_npc", "set_scene", "record_secret", "reveal_secret"]
-    );
+    let records =
+        ["ability_check", "damage", "heal", "upsert_npc", "set_scene", "record_secret", "reveal_secret"];
+    let map = ["draw_map", "paint_map", "place_on_map", "remove_from_map"];
+    assert_eq!(names, [&records[..], &map].concat());
     for t in specs() {
         assert_eq!(t.input_schema["additionalProperties"], false, "{}", t.name);
     }

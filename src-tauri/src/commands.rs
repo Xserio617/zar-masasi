@@ -1,4 +1,5 @@
 use tauri::{State, ipc::Channel};
+use zar_session::PlayerView;
 use zar_storage::{AdventureInfo, Settings};
 
 use crate::{
@@ -53,6 +54,11 @@ pub fn create_adventure(
 #[tauri::command(async)]
 pub fn open_adventure(app: State<'_, App>, id: i64) -> Result<OpenAdventure, AppError> {
     app.service()?.open(id)
+}
+
+#[tauri::command(async)]
+pub fn move_to(app: State<'_, App>, id: i64, x: usize, y: usize) -> Result<PlayerView, AppError> {
+    app.service()?.move_to(id, x, y)
 }
 
 #[tauri::command]

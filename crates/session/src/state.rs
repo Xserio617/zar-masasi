@@ -1,6 +1,8 @@
 use serde::{Deserialize, Serialize};
 use zar_ai::Usage;
-use zar_rules::{Character, CheckRequest, CheckResult};
+use zar_rules::{Character, CheckRequest, CheckResult, Life};
+
+use crate::{Map, MapView, MoveError, Spot};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -40,6 +42,8 @@ pub struct GameState {
     pub scene: Scene,
     pub npcs: Vec<Npc>,
     pub secrets: Vec<Secret>,
+    #[serde(default)]
+    pub map: Option<Map>,
     pub usage: Usage,
 }
 
@@ -50,6 +54,7 @@ pub struct PlayerView {
     pub scene: Scene,
     pub npcs: Vec<Npc>,
     pub revealed: Vec<String>,
+    pub map: Option<MapView>,
     pub usage: Usage,
 }
 
@@ -62,6 +67,7 @@ impl GameState {
             scene: Scene::default(),
             npcs: vec![],
             secrets: vec![],
+            map: None,
             usage: Usage::default(),
         }
     }
@@ -72,9 +78,29 @@ impl GameState {
             scene: self.scene.clone(),
             npcs: self.npcs.clone(),
             revealed: self.secrets.iter().filter(|s| s.revealed).map(|s| s.text.clone()).collect(),
+            map: self.map.as_ref().map(|m| m.view(|name| self.is_alive(name))),
             usage: self.usage,
         }
     }
+
+    fn is_alive(&self, name: &str) -> bool {
+        self.npcs.iter().find(|n| same_name(&n.name, name)).is_none_or(|n| n.alive)
+    }
+
+    /// Walks the player across the map, outside a turn.
+    pub fn walk(&mut self, x: usize, y: usize) -> Result<(), MoveError> {
+        let map = self.map.as_mut().ok_or(MoveError::NoMap)?;
+        if self.character.life != Life::Awake {
+            return Err(MoveError::CannotMove);
+        }
+        map.walk(Spot { x, y })
+    }
+}
+
+/// Ignores case, including the Turkish dotted and dotless i.
+pub(crate) fn same_name(a: &str, b: &str) -> bool {
+    let fold = |s: &str| s.replace(['ı', 'İ', 'I'], "i").to_lowercase();
+    fold(a) == fold(b)
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -93,5 +119,6 @@ pub enum GameEvent {
     DeathSave { roll: u32 },
     NpcChanged { name: String },
     SceneChanged { title: String },
+    MapDrawn { name: String },
     SecretRevealed { text: String },
 }

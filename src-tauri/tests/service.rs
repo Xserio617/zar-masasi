@@ -232,3 +232,42 @@ async fn second_play_while_running_is_rejected() {
     model.gate.as_ref().unwrap().notify_one();
     service.play(id, "a", &*model, &|_| {}).await.expect("the lock is released after a failure");
 }
+
+fn draws_map() -> Result<Reply, AiError> {
+    let input = json!({"name": "Avlu", "width": 5, "height": 5, "ground": "grass", "areas": [],
+                       "player": {"x": 0, "y": 0}, "people": []});
+    let call = ToolCall { id: "1".into(), name: "draw_map".into(), input: Ok(input) };
+    let message = AssistantMessage { text: String::new(), tool_calls: vec![call], raw: json!([]) };
+    Ok(Reply { message, stop: Stop::ToolUse, usage: None })
+}
+
+#[tokio::test]
+async fn walking_is_saved_and_keeps_pending_text() {
+    let (f, id) = started();
+    assert_eq!(code(f.service.move_to(id, 1, 1)), "no_map");
+    f.service.play(id, "a", &fake(vec![draws_map(), says("Avlu.")]), &|_| {}).await.unwrap();
+    let _ = f.service.play(id, "Bak", &fake(vec![Err(AiError::Network)]), &|_| {}).await;
+    let view = f.service.move_to(id, 4, 3).unwrap();
+    let open = f.service.open(id).unwrap();
+    assert_eq!(open.view, view);
+    assert_eq!((view.map.as_ref().unwrap().player.x, view.map.unwrap().player.y), (4, 3));
+    assert_eq!(open.pending_text.as_deref(), Some("Bak"));
+    assert_eq!(code(f.service.move_to(id, 9, 9)), "no_path");
+}
+
+#[tokio::test]
+async fn no_walking_while_a_turn_runs() {
+    let (f, id) = started();
+    let service = Arc::new(f.service);
+    let model = Arc::new(Fake {
+        answers: Mutex::new(vec![says("Tamam.")]),
+        gate: Some(Notify::new()),
+        ..Default::default()
+    });
+    let (s, m) = (service.clone(), model.clone());
+    let turn = tokio::spawn(async move { s.play(id, "a", &*m, &|_| {}).await });
+    model.entered.notified().await;
+    assert_eq!(code(service.move_to(id, 1, 1)), "turn_in_progress");
+    model.gate.as_ref().unwrap().notify_one();
+    turn.await.unwrap().unwrap();
+}

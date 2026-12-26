@@ -1,6 +1,6 @@
 use serde::Serialize;
 use zar_ai::AiError;
-use zar_session::TurnError;
+use zar_session::{MoveError, TurnError};
 use zar_storage::StoreError;
 
 /// What the interface gets when something fails: a code it has a text for.
@@ -43,6 +43,16 @@ impl From<TurnError> for AppError {
             TurnError::Truncated => "truncated",
             TurnError::Refused => "refused",
             TurnError::EmptyReply => "empty_reply",
+        })
+    }
+}
+
+impl From<MoveError> for AppError {
+    fn from(e: MoveError) -> Self {
+        Self::new(match e {
+            MoveError::NoMap => "no_map",
+            MoveError::CannotMove => "cannot_move",
+            MoveError::NoPath => "no_path",
         })
     }
 }

@@ -150,6 +150,23 @@ impl Service {
         Ok(OpenAdventure { view: state.player_view(), turns, pending_text: pending.map(|p| p.text) })
     }
 
+    fn start_playing(&self, id: i64) -> Result<Playing<'_>, AppError> {
+        if lock(&self.playing).insert(id) {
+            Ok(Playing(&self.playing, id))
+        } else {
+            Err(AppError::new("turn_in_progress"))
+        }
+    }
+
+    pub fn move_to(&self, id: i64, x: usize, y: usize) -> Result<PlayerView, AppError> {
+        let _playing = self.start_playing(id)?;
+        let mut store = lock(&self.store);
+        let (mut state, ..) = store.load(id)?;
+        state.walk(x, y)?;
+        store.save_state(id, &state)?;
+        Ok(state.player_view())
+    }
+
     pub async fn play(
         &self,
         id: i64,
@@ -157,10 +174,7 @@ impl Service {
         model: &dyn Model,
         on_event: &(dyn Fn(LiveMessage) + Send + Sync),
     ) -> Result<PlayedTurn, AppError> {
-        if !lock(&self.playing).insert(id) {
-            return Err(AppError::new("turn_in_progress"));
-        }
-        let _playing = Playing(&self.playing, id);
+        let _playing = self.start_playing(id)?;
 
         let (state, turns, seed) = {
             let mut store = lock(&self.store);

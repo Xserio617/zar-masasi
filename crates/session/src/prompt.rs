@@ -3,7 +3,7 @@ use std::fmt::Write;
 use zar_ai::{Item, Request};
 use zar_rules::{Ability, Character, Life};
 
-use crate::{GameState, Lang, PastTurn, tools};
+use crate::{GameState, Ground, Lang, Map, PastTurn, tools};
 
 const HISTORY: usize = 10;
 pub(crate) const SECRETS: &str = "# DM ONLY";
@@ -21,7 +21,10 @@ before you have the tool result.
 to go on never depends on a single roll. Accept any sensible solution to a problem.
 - Give every person who matters a name and save them with upsert_npc when they appear and when something about them \
 changes. The dead stay dead.
-- Call set_scene when the character reaches a new place.
+- Call set_scene when the character reaches a new place, then draw_map for it. Draw places with a purpose: a way in, \
+a few things to use or hide behind, more than an empty room. Keep the map true to the story with paint_map, \
+place_on_map and remove_from_map. The player also walks on the map between turns, so go by the position given below.
+- The bag cannot change yet: do not hand out or take away equipment or money.
 - Save hidden facts with record_secret, and call reveal_secret when the player learns one in the story. Until then \
 do not state or hint at it outright.
 - Actions have lasting consequences. Bring earlier people, promises and deeds back.
@@ -65,6 +68,41 @@ fn character(out: &mut String, c: &Character) {
         m(Ability::Cha),
         skills.join(", "),
     );
+    let items: Vec<String> =
+        c.items.iter().map(|i| format!("{} x{}", i.kind.name().replace('_', " "), i.count)).collect();
+    if !items.is_empty() {
+        let _ = write!(out, " Carries: {}.", items.join(", "));
+    }
+}
+
+fn map(out: &mut String, map: &Map, player: &str) {
+    let used: Vec<Ground> =
+        Ground::ALL.iter().copied().filter(|g| map.cells.iter().any(|c| c.ground == *g)).collect();
+    let letter = |g: Ground| char::from(b'a' + used.iter().position(|u| *u == g).unwrap_or(0) as u8);
+    let legend: Vec<String> = used.iter().map(|&g| format!("{} = {}", letter(g), g.name())).collect();
+    let _ = write!(
+        out,
+        "\n\n# Map: {}, {} wide and {} high\nGround, first line is y = 0; {}",
+        map.name,
+        map.width,
+        map.height,
+        legend.join(", ")
+    );
+    for row in map.cells.chunks(map.width) {
+        out.push('\n');
+        out.extend(row.iter().map(|c| letter(c.ground)));
+    }
+    let _ = write!(out, "\n{player} is at ({}, {}).", map.player.x, map.player.y);
+    for p in &map.people {
+        let _ = write!(out, " {} at ({}, {}).", p.name, p.at.x, p.at.y);
+    }
+    let objects: Vec<String> = map
+        .spots()
+        .filter_map(|s| map.cell(s).object.map(|o| format!("{} at ({}, {})", o.name(), s.x, s.y)))
+        .collect();
+    if !objects.is_empty() {
+        let _ = write!(out, "\nObjects: {}.", objects.join(", "));
+    }
 }
 
 /// Builds the request that opens a turn. It stays the same until the turn ends.
@@ -81,6 +119,9 @@ pub(crate) fn build(state: &GameState, history: &[PastTurn], input: &str, note: 
     character(&mut s, &state.character);
     if !state.scene.title.is_empty() {
         let _ = write!(s, "\n\n# Current scene\n{}: {}", state.scene.title, state.scene.description);
+    }
+    if let Some(m) = &state.map {
+        map(&mut s, m, &state.character.name);
     }
     if !state.npcs.is_empty() {
         s.push_str("\n\n# People");

@@ -32,6 +32,7 @@ pub fn run() {
             commands::list_adventures,
             commands::create_adventure,
             commands::open_adventure,
+            commands::move_to,
             commands::take_turn,
         ])
         .run(tauri::generate_context!())

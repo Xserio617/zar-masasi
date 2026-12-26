@@ -3,7 +3,11 @@ use serde_json::{Value, json};
 use zar_ai::{ToolCall, ToolSpec};
 use zar_rules::{Ability, Character, CheckRequest, Dice, Life, RollMode, Skill, ability_check, damage, heal};
 
-use crate::{GameEvent, GameState, Npc, Scene, Secret};
+use crate::{
+    Cell, GameEvent, GameState, Ground, Map, Npc, Object, Person, Scene, Secret, Spot,
+    map::{MAX_HEIGHT, MAX_WIDTH},
+    state::same_name,
+};
 
 /// Every tool the DM has. There is none that takes a roll or a hit point total.
 pub(crate) fn specs() -> Vec<ToolSpec> {
@@ -24,6 +28,20 @@ pub(crate) fn specs() -> Vec<ToolSpec> {
             input_schema: json!({"type": "object", "properties": properties, "required": required,
                                  "additionalProperties": false}),
         }
+    };
+    let grounds: Vec<&str> = Ground::ALL.iter().map(|g| g.name()).collect();
+    let textures: Vec<&str> = grounds.iter().copied().chain(Object::ALL.iter().map(|o| o.name())).collect();
+    let areas = || {
+        json!({"type": "array", "items": {
+            "type": "object",
+            "properties": {
+                "texture": {"type": "string", "enum": textures},
+                "x": {"type": "integer"}, "y": {"type": "integer"},
+                "width": {"type": "integer"}, "height": {"type": "integer"}
+            },
+            "required": ["texture", "x", "y", "width", "height"],
+            "additionalProperties": false
+        }})
     };
     vec![
         tool(
@@ -76,7 +94,125 @@ pub(crate) fn specs() -> Vec<ToolSpec> {
             json!({"id": {"type": "integer"}}),
             &[],
         ),
+        tool(
+            "draw_map",
+            &format!(
+                "Draw the place the character is in as a grid of square tiles, 5 feet each, replacing the old map. \
+                 At most {MAX_WIDTH} wide and {MAX_HEIGHT} high; x grows to the right from 0 and y grows down from \
+                 0. ground fills the whole map, then areas are painted in order as rectangles, later ones on top. \
+                 Painting a floor or wall clears what stood there; objects such as a door, table or tree are put on \
+                 the floor below them. Walls are one tile thick and need a door, put on the wall. People and the \
+                 player need a free tile that can be walked on: not a wall, water, lava, chasm or large object. The \
+                 player sees only what is in the character's line of sight."
+            ),
+            json!({
+                "name": text(),
+                "width": {"type": "integer"}, "height": {"type": "integer"},
+                "ground": {"type": "string", "enum": grounds},
+                "areas": areas(),
+                "player": {"type": "object", "properties": {"x": {"type": "integer"}, "y": {"type": "integer"}},
+                    "required": ["x", "y"], "additionalProperties": false},
+                "people": {"type": "array", "items": {"type": "object",
+                    "properties": {"name": text(), "x": {"type": "integer"}, "y": {"type": "integer"}},
+                    "required": ["name", "x", "y"], "additionalProperties": false}}
+            }),
+            &[],
+        ),
+        tool(
+            "paint_map",
+            "Change tiles of the current map, for example when a door is unlocked or a wall falls. Painting the \
+             floor again removes an object.",
+            json!({"areas": areas()}),
+            &[],
+        ),
+        tool(
+            "place_on_map",
+            "Put a person on a tile of the current map or move them there. Use the character's own name to move \
+             the player when the story moves them.",
+            json!({"name": text(), "x": {"type": "integer"}, "y": {"type": "integer"}}),
+            &[],
+        ),
+        tool("remove_from_map", "Take a person who left off the map.", json!({"name": text()}), &[]),
     ]
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Area {
+    texture: String,
+    x: usize,
+    y: usize,
+    width: usize,
+    height: usize,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct MapInput {
+    name: String,
+    width: usize,
+    height: usize,
+    ground: Ground,
+    areas: Vec<Area>,
+    player: Spot,
+    people: Vec<PlaceInput>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct PaintInput {
+    areas: Vec<Area>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct PlaceInput {
+    name: String,
+    x: usize,
+    y: usize,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RemoveInput {
+    name: String,
+}
+
+fn paint(map: &mut Map, areas: &[Area]) -> Result<(), String> {
+    for a in areas {
+        let ends = (a.x.checked_add(a.width), a.y.checked_add(a.height));
+        let (Some(right), Some(bottom)) = ends else { return Err("an area is too large".to_owned()) };
+        if a.width == 0 || a.height == 0 || right > map.width || bottom > map.height {
+            return Err(format!(
+                "{} at ({}, {}) with size {}x{} does not fit the {}x{} map",
+                a.texture, a.x, a.y, a.width, a.height, map.width, map.height
+            ));
+        }
+        let ground = Ground::ALL.iter().find(|g| g.name() == a.texture);
+        let object = Object::ALL.iter().find(|o| o.name() == a.texture);
+        for spot in (a.y..bottom).flat_map(|y| (a.x..right).map(move |x| Spot { x, y })) {
+            let cell = map.cell_mut(spot);
+            match (ground, object) {
+                (Some(&ground), _) => *cell = Cell { ground, object: None },
+                (None, Some(&object)) => cell.object = Some(object),
+                (None, None) => return Err(format!("there is no texture named {}", a.texture)),
+            }
+        }
+    }
+    Ok(())
+}
+
+/// Works on a copy so that a refused change leaves the map as it was.
+fn change_map(
+    state: &mut GameState,
+    change: impl FnOnce(&mut Map) -> Result<(), String>,
+) -> Result<(), String> {
+    let mut map = state.map.clone().ok_or("there is no map yet; call draw_map")?;
+    change(&mut map)?;
+    map.check_places()?;
+    map.look();
+    state.map = Some(map);
+    Ok(())
 }
 
 #[derive(Deserialize)]
@@ -135,12 +271,6 @@ fn filled(value: &str, field: &str) -> Result<String, String> {
         "" => Err(format!("{field} must not be empty")),
         text => Ok(text.to_owned()),
     }
-}
-
-/// Ignores case, including the Turkish dotted and dotless i.
-fn same_name(a: &str, b: &str) -> bool {
-    let fold = |s: &str| s.replace(['ı', 'İ', 'I'], "i").to_lowercase();
-    fold(a) == fold(b)
 }
 
 fn health(c: &Character) -> String {
@@ -248,6 +378,57 @@ pub(crate) fn apply(
             secret.revealed = true;
             let event = GameEvent::SecretRevealed { text: secret.text.clone() };
             Ok(("The player now knows this.".to_owned(), Some(event)))
+        }
+        "draw_map" => {
+            let input: MapInput = parse(input)?;
+            let name = filled(&input.name, "name")?;
+            if !(1..=MAX_WIDTH).contains(&input.width) || !(1..=MAX_HEIGHT).contains(&input.height) {
+                return Err(format!("the map may be at most {MAX_WIDTH} wide and {MAX_HEIGHT} high"));
+            }
+            let mut map = Map::new(name.clone(), input.width, input.height, input.ground);
+            paint(&mut map, &input.areas)?;
+            map.player = input.player;
+            for p in input.people {
+                let person = Person { name: filled(&p.name, "name")?, at: Spot { x: p.x, y: p.y } };
+                // Models tend to list the player among the people as well.
+                if !same_name(&person.name, &state.character.name) {
+                    map.people.push(person);
+                }
+            }
+            map.check_places()?;
+            map.look();
+            state.map = Some(map);
+            Ok(("Map drawn.".to_owned(), Some(GameEvent::MapDrawn { name })))
+        }
+        "paint_map" => {
+            let PaintInput { areas } = parse(input)?;
+            change_map(state, |map| paint(map, &areas))?;
+            Ok(("Map changed.".to_owned(), None))
+        }
+        "place_on_map" => {
+            let PlaceInput { name, x, y } = parse(input)?;
+            let (name, at) = (filled(&name, "name")?, Spot { x, y });
+            let is_player = same_name(&name, &state.character.name);
+            change_map(state, |map| {
+                if is_player {
+                    map.player = at;
+                } else if let Some(p) = map.people.iter_mut().find(|p| same_name(&p.name, &name)) {
+                    p.at = at;
+                } else {
+                    map.people.push(Person { name, at });
+                }
+                Ok(())
+            })?;
+            Ok(("Placed.".to_owned(), None))
+        }
+        "remove_from_map" => {
+            let RemoveInput { name } = parse(input)?;
+            change_map(state, |map| {
+                let before = map.people.len();
+                map.people.retain(|p| !same_name(&p.name, &name));
+                if map.people.len() == before { Err(format!("{name} is not on the map")) } else { Ok(()) }
+            })?;
+            Ok(("Removed.".to_owned(), None))
         }
         other => Err(format!("there is no tool named {other}")),
     }

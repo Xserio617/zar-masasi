@@ -66,6 +66,36 @@ pub enum Life {
     Dead,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ItemKind {
+    ChainMail,
+    Greatsword,
+    Flail,
+    Javelin,
+    DungeoneersPack,
+    Gold,
+}
+
+impl ItemKind {
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::ChainMail => "chain_mail",
+            Self::Greatsword => "greatsword",
+            Self::Flail => "flail",
+            Self::Javelin => "javelin",
+            Self::DungeoneersPack => "dungeoneers_pack",
+            Self::Gold => "gold",
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Item {
+    pub kind: ItemKind,
+    pub count: u32,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Character {
     pub name: String,
@@ -78,6 +108,8 @@ pub struct Character {
     pub max_hp: i32,
     pub ac: u8,
     pub life: Life,
+    #[serde(default)]
+    pub items: Vec<Item>,
 }
 
 impl Character {
@@ -94,6 +126,16 @@ impl Character {
             max_hp: 12,
             ac: 16,
             life: Life::Awake,
+            items: [
+                (ItemKind::ChainMail, 1),
+                (ItemKind::Greatsword, 1),
+                (ItemKind::Flail, 1),
+                (ItemKind::Javelin, 8),
+                (ItemKind::DungeoneersPack, 1),
+                (ItemKind::Gold, 4),
+            ]
+            .map(|(kind, count)| Item { kind, count })
+            .into(),
         }
     }
 

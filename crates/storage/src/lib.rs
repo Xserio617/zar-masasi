@@ -180,6 +180,15 @@ impl Store {
         Ok(seed.cast_unsigned())
     }
 
+    /// Saves a change made between turns. An unfinished turn stays as it is.
+    pub fn save_state(&mut self, id: i64, state: &GameState) -> Result<()> {
+        let changed = self.db.execute(
+            "UPDATE adventures SET state_json = ?2, updated_at = ?3 WHERE id = ?1",
+            params![id, to_json(state)?, now()],
+        )?;
+        if changed == 0 { Err(StoreError::NotFound) } else { Ok(()) }
+    }
+
     pub fn commit_turn(&mut self, id: i64, player: &str, o: &TurnOutcome) -> Result<()> {
         let tx = self.db.transaction()?;
         let changed = tx.execute(

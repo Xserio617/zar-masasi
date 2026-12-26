@@ -7,7 +7,7 @@ use crate::{
     Cell, Fact, FactKind, GameEvent, GameState, Ground, Map, Npc, Object, Person, Scene, Secret, Spot,
     map::{MAX_HEIGHT, MAX_WIDTH},
     records::condition,
-    state::same_name,
+    state::{fold, same_name},
 };
 
 /// Every tool the DM has. There is none that takes a roll or a hit point total.
@@ -179,6 +179,9 @@ pub(crate) fn specs() -> Vec<ToolSpec> {
                 "description": "The items used, named as in the bag. Empty when there are none"},
             "people": {"type": "array", "items": text(),
                 "description": "Everyone on record who takes part or is spoken about. Empty when there is nobody"},
+            "present": {"type": "array", "items": text(),
+                "description": "Those of them who are with the character and act, speak or are spoken to. Never \
+                                someone who is elsewhere"},
             "relies_on_past": {"type": "boolean",
                 "description": "Whether this leans on an event or a promise from before the turns you were shown"},
             "check": {
@@ -195,7 +198,8 @@ pub(crate) fn specs() -> Vec<ToolSpec> {
                         "5 very easy, 10 easy, 15 medium, 20 hard, 25 very hard, 30 nearly impossible"},
                     "mode": {"type": "string", "enum": ["normal", "advantage", "disadvantage"]},
                     "success": {"type": "string", "description": "What happens if the roll succeeds"},
-                    "failure": {"type": "string", "description": "What happens if it fails"}
+                    "failure": {"type": "string", "description":
+                        "What stops them and what it costs. They do not get what they tried for"}
                 },
                 "required": ["reason", "ability", "dc", "mode", "success", "failure"],
                 "additionalProperties": false
@@ -362,6 +366,18 @@ pub(crate) fn filled(value: &str, field: &str) -> Result<String, String> {
     }
 }
 
+/// Compares the words and leaves out case and punctuation.
+fn same_text(a: &str, b: &str) -> bool {
+    let words = |text: &str| -> Vec<String> {
+        fold(text)
+            .split(|c: char| !c.is_alphanumeric())
+            .filter(|w| !w.is_empty())
+            .map(str::to_owned)
+            .collect()
+    };
+    words(a) == words(b)
+}
+
 fn health(c: &Character) -> String {
     let condition = condition(c);
     format!("{} is now at {}/{} HP, {condition}.", c.name, c.hp, c.max_hp)
@@ -440,6 +456,9 @@ pub(crate) fn apply(
         "record_secret" => {
             let SecretInput { text } = parse(input)?;
             let text = filled(&text, "text")?;
+            if let Some(s) = state.secrets.iter().find(|s| same_text(&s.text, &text)) {
+                return Ok((format!("Already on record with id {}.", s.id), None));
+            }
             let id = state.secrets.iter().map(|s| s.id).max().unwrap_or(0) + 1;
             state.secrets.push(Secret { id, text, revealed: false });
             Ok((format!("Secret saved with id {id}."), None))
@@ -504,6 +523,9 @@ pub(crate) fn apply(
         "remember" => {
             let FactInput { kind, text } = parse(input)?;
             let text = filled(&text, "text")?;
+            if let Some(f) = state.facts.iter().find(|f| f.open && same_text(&f.text, &text)) {
+                return Ok((format!("Already on record with id {}.", f.id), None));
+            }
             let id = state.facts.iter().map(|f| f.id).max().unwrap_or(0) + 1;
             state.facts.push(Fact { id, turn, kind, text, open: true });
             Ok((format!("Recorded with id {id}."), None))

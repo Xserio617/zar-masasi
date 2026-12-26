@@ -33,6 +33,10 @@ Tur tek işlem olarak kaydedilir. Kopan bağlantıda tur geri alınır, tekrar d
 
 - **Zorunluluğu kod sağlar.** **[Cem]** Bu tur okunmadan yapılan işlem reddedilir. Ret cevabının içinde güncel bilgi de gelir, böylece ikinci deneme doğru bilgiyle yapılır.
 - **Unutma payı kapatılır. [öneri]** Kararda "eşya kullanıyor mu" ve "adı geçen kişiler" alanları boş bırakılamaz. Eşya kullanılıyorsa ya da kayıtlı biri geçiyorsa kod o bilgiyi metin adımına kendisi ekler.
+- **Kimse uzaktan konuşmaz.** Karar, karakterin yanında kimlerin olduğunu da söyler. Kişinin kayıtlı yeri sahneyle tutmuyorsa kod kararı reddeder: ya sahne taşınır, ya kişi gelir, ya da o turda konuşmaz. Birlikte yola çıkan kişinin yeri kendiliğinden güncellenir.
+- **Okunan çanta anlatıma da gider.** Model çantayı okuduysa metin adımı da görür ve onda olmayan bir şey anlatamaz.
+- **Başarısız zar istenen şeyi vermez.** Geç ya da bedelle de olsa vermez; tur sorun açıkken biter.
+- **Aynı şey iki kez okunursa ya da kaydedilirse sorun çıkmaz.** Tekrar okuma kararı bekletmez, aynı sır ve aynı kayıt bir kez tutulur.
 - Okunan bilgi tur bitince atılır, sonraki turlara taşınmaz.
 - Kararda "gösterilen turlardan daha eski bir olaya dayanıyor mu" alanı da zorunludur. Evet ise geçmiş okunmadan karar geçmez.
 - Zar bonusunu kod hesaplar, model bunun için stat okumak zorunda değildir.

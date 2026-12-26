@@ -66,7 +66,7 @@ fn read(topic: &str) -> (&'static str, Value) {
     ("read", json!({"topic":topic}))
 }
 fn resolve(change: Value) -> (&'static str, Value) {
-    let mut r = json!({"attempt":"Bakmak","uses_items":false,"relies_on_past":false,"items":[],"people":[],"outcome":"Sis var"});
+    let mut r = json!({"attempt":"Bakmak","uses_items":false,"relies_on_past":false,"present":[],"items":[],"people":[],"outcome":"Sis var"});
     r.as_object_mut().unwrap().extend(change.as_object().unwrap().clone());
     ("resolve", r)
 }
@@ -479,7 +479,7 @@ async fn leaning_on_the_past_needs_a_look_at_it() {
 
 #[tokio::test]
 async fn the_decision_must_say_who_and_what_is_involved() {
-    for field in ["people", "uses_items", "relies_on_past"] {
+    for field in ["people", "present", "uses_items", "relies_on_past"] {
         let (name, mut input) = plain();
         input.as_object_mut().unwrap().remove(field);
         let m = Scripted::new(vec![calls(vec![(name, input)]), calls(vec![plain()]), says("Tamam.")]);
@@ -563,4 +563,109 @@ async fn another_look_at_the_past_does_not_hold_the_decision_back() {
     let m = Scripted::new(vec![look("gemi sözü"), look("anahtar"), says("Tamam.")]);
     turn(&state(), &m).await.unwrap();
     assert_eq!(m.requests().len(), 3);
+}
+
+fn with_riza() -> GameState {
+    let mut s = state();
+    s.scene.title = "Depo".into();
+    s.npcs.push(npc("Rıza"));
+    s
+}
+fn riza_is_here() -> (&'static str, Value) {
+    resolve(json!({"people":["Rıza"],"present":["Rıza"]}))
+}
+fn map_with_riza(name: &str) -> (&'static str, Value) {
+    let people = json!([{"name":"Rıza","x":2,"y":1}]);
+    let map = json!({"name":name,"width":5,"height":5,"ground":"dirt","areas":[],
+                     "player":{"x":1,"y":1},"people":people});
+    act("draw_map", "always", map)
+}
+
+#[tokio::test]
+async fn nobody_takes_part_from_another_place() {
+    let m = Scripted::new(vec![
+        calls(vec![riza_is_here()]),
+        calls(vec![scene("Rıhtım"), riza_is_here()]),
+        says("Tamam."),
+    ]);
+    let (o, _) = play(&with_riza(), "Rıza'ya soruyorum", 1, &m).await;
+    assert_eq!(o.unwrap().state.scene.title, "Rıhtım");
+    let r = results(&m.requests()[1]);
+    assert!(r[0].is_error && r[0].content.contains("Rıhtım") && r[0].content.contains("Depo"));
+}
+
+#[tokio::test]
+async fn someone_elsewhere_can_be_spoken_about() {
+    let about = resolve(json!({"people":["Rıza"],"present":[]}));
+    let m = Scripted::new(vec![calls(vec![about]), says("Tamam.")]);
+    play(&with_riza(), "Rıza nerede?", 1, &m).await.0.unwrap();
+}
+
+#[tokio::test]
+async fn a_companion_moves_along() {
+    let mut s = with_riza();
+    s.scene.title = "Rıhtım".into();
+    let m = Scripted::new(vec![
+        calls(vec![scene("Orman yolu"), map_with_riza("Yol"), riza_is_here()]),
+        says("Tamam."),
+    ]);
+    let o = play(&s, "Rıza ile yola çıkıyoruz", 1, &m).await.0.unwrap();
+    assert_eq!(o.state.npcs[0].place, "Orman yolu");
+}
+
+#[tokio::test]
+async fn someone_who_leaves_is_not_pulled_back() {
+    let mut s = with_riza();
+    s.scene.title = "Rıhtım".into();
+    let leaves = json!({"name":"Rıza","place":"Ev","attitude":"kızgın","note":"","alive":true});
+    let m = Scripted::new(vec![
+        calls(vec![map_with_riza("Rıhtım"), act("upsert_npc", "always", leaves), riza_is_here()]),
+        says("Tamam."),
+    ]);
+    let o = play(&s, "Rıza'yı eve yolluyorum", 1, &m).await.0.unwrap();
+    assert_eq!(o.state.npcs[0].place, "Ev");
+}
+
+#[tokio::test]
+async fn the_narrator_gets_the_bag_that_was_read() {
+    let m = Scripted::new(vec![calls(vec![read("bag")]), calls(vec![plain()]), says("Tamam.")]);
+    turn(&state(), &m).await.unwrap();
+    assert!(whole(&m.requests()[2]).contains("holds exactly this"));
+}
+
+#[tokio::test]
+async fn the_narrator_is_told_what_a_failure_denies() {
+    for success in [true, false] {
+        let m = Scripted::new(vec![calls(vec![check(13)]), says("Tamam.")]);
+        play(&state(), "x", seed(success), &m).await.0.unwrap();
+        assert_eq!(whole(&m.requests()[1]).contains("did not get what they tried for: kapı"), !success);
+    }
+}
+
+#[tokio::test]
+async fn the_same_thing_is_recorded_once() {
+    let secret = |text: &str| act("record_secret", "always", json!({"text":text}));
+    let fact = |text: &str| act("remember", "always", json!({"kind":"clue","text":text}));
+    let m = Scripted::new(vec![
+        calls(vec![
+            secret("Rıza, anahtarı taşıyor."),
+            secret("Rıza anahtarı taşıyor"),
+            secret("Rıza kılıcı taşıyor"),
+            fact("Kapı kilitli."),
+            fact("kapı kilitli"),
+            plain(),
+        ]),
+        says("Tamam."),
+    ]);
+    let s = turn(&state(), &m).await.unwrap().state;
+    assert_eq!((s.secrets.len(), s.facts.len()), (2, 1));
+}
+
+#[tokio::test]
+async fn asking_again_for_someone_unknown_does_not_hold_the_decision_back() {
+    let ask = || calls(vec![("read", json!({"topic":"person","query":"Sefra"})), scene("Han"), plain()]);
+    let m = Scripted::new(vec![ask(), ask(), says("Tamam.")]);
+    assert_eq!(turn(&state(), &m).await.unwrap().state.scene.title, "Han");
+    let r = results(&m.requests()[1]);
+    assert!(r[0].content.contains("Sefra is not on record") && r[2].is_error);
 }

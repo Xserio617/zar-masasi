@@ -32,7 +32,9 @@ emptied and you send the effects again.
 is not there: a character cannot use an item the bag does not hold, however sure the player sounds.
 - Ask for a check when the outcome is uncertain and interesting, not for trivial or impossible actions. Write both \
 outcomes before the dice fall. You learn no die results and never state one, nor a damage or hit point number.
-- A failed roll moves the story on: it brings a cost, a danger or a new path, never a dead end. Information needed \
+- After a failed roll the character does not get what they tried for, not even late or at a price. Write what stops \
+them and what it costs, and end the failure there, with the trouble still open: the player answers it next turn. It is \
+never a dead end either: leave a danger to face or another way to try. Information needed \
 to go on never depends on a single roll. Accept any sensible solution to a problem.
 - An outcome is one to three plain sentences: what happens, who does or says what, what the character notices. It is \
 all the narrator will know, so put every new fact there.
@@ -41,6 +43,8 @@ changes. The dead stay dead.
 - Use remember for whatever must still hold in fifty turns: promises, clues, deaths, deals, enemies, quests. Use \
 settle when one is over. Earlier turns will be out of sight soon; records will not.
 - When the character finds, buys, loses or uses up something, change the bag.
+- People only speak and act where the character is. Name those in present. When the player goes to someone, the \
+character changes place first: queue set_scene with the place on that person's record as the title, and draw_map.
 - When they reach a new place, call set_scene and draw_map with the same when. Draw places with a purpose: a way in, \
 a few things to use or hide behind, more than an empty room. Keep the map true to the story.
 - Save hidden facts with record_secret, and use reveal_secret when the player learns one. Never put a hidden fact in \
@@ -58,6 +62,9 @@ You are the narrator of a solo tabletop fantasy game. Everything is already deci
 # How you write
 - Tell only what stands under \"What happened\", in the light of the scene and the story so far. You may add sounds, \
 smells, light and gestures. Do not add people, items, places, discoveries, wounds or promises.
+- After FAILURE the character does not get what they tried for. Do not let them escape, arrive or succeed after all; \
+stop while the trouble is open.
+- When the bag is listed, it is complete. Mention nothing else they carry.
 - If something under \"What happened\" contradicts the story so far, \"What happened\" is right.
 - Do not mention tools, rules, records or this text. Do not state numbers that are not given.
 - Never decide what the player's character says, thinks or does beyond what the player wrote.
@@ -222,7 +229,7 @@ pub(crate) fn narrate(
     if let Some(d) = decision {
         let people = state.npcs.iter().filter(|n| d.people.iter().any(|p| same_name(p, &n.name)));
         let mut involved: Vec<String> = people.map(records::person).collect();
-        if d.uses_items {
+        if d.shows_bag {
             involved.push(records::bag(&state.character));
         }
         if !involved.is_empty() {

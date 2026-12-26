@@ -44,7 +44,7 @@ impl Model for Dm {
             }
             return Ok(calls(
                 "resolve",
-                json!({"attempt":"x","uses_items":false,"relies_on_past":false,"people":[],"outcome":"olur"}),
+                json!({"attempt":"x","uses_items":false,"relies_on_past":false,"present":[],"people":[],"outcome":"olur"}),
             ));
         }
         if text(r).contains("# The player wrote") {

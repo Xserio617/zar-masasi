@@ -8,7 +8,7 @@ use zar_ai::ToolCall;
 use zar_rules::{Ability, CheckRequest, Dice, RollMode, Skill, ability_check};
 
 use crate::{
-    GameEvent, GameState, PastTurn, records,
+    GameEvent, GameState, Npc, PastTurn, records,
     state::{fold, same_name},
     tools::{self, filled, item_kind, parse},
 };
@@ -59,6 +59,8 @@ struct ResolveInput {
     #[serde(default)]
     items: Vec<String>,
     people: Vec<String>,
+    /// Those of them who are where the character is.
+    present: Vec<String>,
     relies_on_past: bool,
     #[serde(default)]
     check: Option<CheckPlan>,
@@ -74,6 +76,8 @@ enum Need {
     Map,
     /// The position in the list of people.
     Person(usize),
+    /// Somebody who is not on record, which is an answer as well.
+    Nobody(String),
     Past,
 }
 
@@ -84,8 +88,10 @@ struct Queued {
 
 pub(crate) struct Decision {
     pub attempt: String,
-    pub uses_items: bool,
+    /// The bag was read or used, so the narrator gets it as well.
+    pub shows_bag: bool,
     pub people: Vec<String>,
+    present: Vec<String>,
     outcome: String,
     check: Option<CheckPlan>,
     effects: Vec<Queued>,
@@ -150,6 +156,7 @@ impl<'a> Deciding<'a> {
                 None => "There is no map yet.".to_owned(),
             },
             Need::Person(i) => records::person(&s.npcs[*i]),
+            Need::Nobody(name) => format!("{name} is not on record."),
             Need::Past => records::past(s, self.history, &self.attempt),
         }
     }
@@ -189,7 +196,7 @@ impl<'a> Deciding<'a> {
             Topic::Map => Need::Map,
             Topic::Person => {
                 let name = filled(&query, "query")?;
-                Need::Person(self.person(&name).ok_or(format!("{name} is not on record"))?)
+                self.person(&name).map_or(Need::Nobody(name), Need::Person)
             }
             Topic::Past => {
                 let found = records::past(self.start, self.history, &filled(&query, "query")?);
@@ -281,15 +288,28 @@ impl<'a> Deciding<'a> {
                 "something else in this reply was refused or read; look at those answers first".to_owned()
             );
         }
-        self.check(input, uses_items)
+        self.check(input)
     }
 
-    fn check(&mut self, input: ResolveInput, uses_items: bool) -> Result<Decision, String> {
+    fn check(&mut self, input: ResolveInput) -> Result<Decision, String> {
         let states = || std::iter::once(self.start).chain(&self.outcomes);
         for name in &input.people {
             let known = |s: &GameState| s.npcs.iter().any(|n| same_name(&n.name, name.trim()));
             if !same_name(name.trim(), &self.start.character.name) && !states().any(known) {
                 return Err(format!("{name} is not on record; save them with upsert_npc first"));
+            }
+        }
+        for name in &input.present {
+            let Some(person) = self.outcomes.iter().find_map(|s| known_person(s, name)) else { continue };
+            let scene = &self.outcomes[0].scene.title;
+            if !states().any(|s| is_here(s, name)) {
+                return Err(format!(
+                    "{0} cannot take part: on record {0} is at \"{1}\" and the character is at \"{scene}\". If the \
+                     character is with them, queue set_scene with that place as the title, word for word, and \
+                     draw_map. If they are here after all, queue upsert_npc with place \"{scene}\". Otherwise leave \
+                     them out of present, and they neither speak nor act",
+                    person.name, person.place
+                ));
             }
         }
         for item in &input.items {
@@ -317,8 +337,9 @@ impl<'a> Deciding<'a> {
         }
         Ok(Decision {
             attempt: filled(&input.attempt, "attempt")?,
-            uses_items,
+            shows_bag: self.read.contains(&Need::Bag),
             people: input.people,
+            present: input.present,
             outcome: input.outcome.trim().to_owned(),
             check: input.check,
             effects: std::mem::take(&mut self.effects),
@@ -326,12 +347,32 @@ impl<'a> Deciding<'a> {
     }
 }
 
+fn known_person<'s>(state: &'s GameState, name: &str) -> Option<&'s Npc> {
+    state.npcs.iter().find(|n| same_name(&n.name, name.trim()))
+}
+
+fn on_map(state: &GameState, name: &str) -> bool {
+    state.map.as_ref().is_some_and(|m| m.people.iter().any(|p| same_name(&p.name, name.trim())))
+}
+
+/// Without a scene there is no place to compare with.
+fn is_here(state: &GameState, name: &str) -> bool {
+    let title = state.scene.title.trim();
+    title.is_empty()
+        || on_map(state, name)
+        || known_person(state, name).is_some_and(|n| same_name(n.place.trim(), title))
+}
+
 fn roll(state: &GameState, plan: &CheckPlan, dice: &mut Dice) -> Result<(String, GameEvent), String> {
     let CheckPlan { reason, ability, skill, dc, mode, .. } = plan.clone();
     let request = CheckRequest { ability, skill, dc, mode };
     let r = ability_check(&state.character, &request, dice).map_err(|e| e.to_string())?;
-    let (word, text) = if r.success { ("SUCCESS", &plan.success) } else { ("FAILURE", &plan.failure) };
-    Ok((format!("{word} on the check. {text}"), GameEvent::Check { reason, request, result: r }))
+    let text = if r.success {
+        format!("SUCCESS on the check. {}", plan.success)
+    } else {
+        format!("FAILURE on the check. They did not get what they tried for: {reason}. {}", plan.failure)
+    };
+    Ok((text, GameEvent::Check { reason, request, result: r }))
 }
 
 impl Decision {
@@ -348,6 +389,7 @@ impl Decision {
             told.push(self.outcome.clone());
         }
         let mut skipped = None;
+        let before = state.npcs.clone();
         if let Some(plan) = &self.check {
             match roll(state, plan, dice) {
                 Ok((text, event)) => {
@@ -383,6 +425,23 @@ impl Decision {
                 Err(e) => told.push(format!("This did not happen after all: {} ({e}).", call.name)),
             }
         }
+        self.bring_along(state, &before);
         told
+    }
+
+    /// Whoever came along is where the character is now, unless the model
+    /// sent them somewhere itself.
+    fn bring_along(&self, state: &mut GameState, before: &[Npc]) {
+        let title = state.scene.title.trim().to_owned();
+        for name in self.present.iter().filter(|_| !title.is_empty()) {
+            if !on_map(state, name) {
+                continue;
+            }
+            let old = before.iter().find(|n| same_name(&n.name, name.trim())).map(|n| &n.place);
+            let person = state.npcs.iter_mut().find(|n| same_name(&n.name, name.trim()));
+            if let Some(person) = person.filter(|n| Some(&n.place) == old) {
+                person.place.clone_from(&title);
+            }
+        }
     }
 }

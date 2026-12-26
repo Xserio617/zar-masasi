@@ -2,7 +2,7 @@ use zar_ai::{AiError, Item, Model, Reply, Stop, ToolResult};
 use zar_rules::{Dice, Life, death_save, heal};
 
 use crate::{
-    GameEvent, GameState, PastTurn,
+    GameEvent, GameState, PastTurn, chapter,
     decide::{Deciding, Decision, Step},
     prompt,
 };
@@ -84,7 +84,7 @@ pub fn check_input<'a>(state: &GameState, input: &'a str) -> Result<&'a str, Tur
 }
 
 /// Turns the ways a reply can be unusable into errors.
-fn usable(reply: &Reply) -> Result<(), TurnError> {
+pub(crate) fn usable(reply: &Reply) -> Result<(), TurnError> {
     match reply.stop {
         Stop::ToolUse | Stop::End => Ok(()),
         Stop::MaxTokens => Err(TurnError::Truncated),
@@ -175,6 +175,7 @@ pub async fn run_turn(
 ) -> Result<TurnOutcome, TurnError> {
     let input = check_input(state, input)?;
     let mut state = state.clone();
+    chapter::close(&mut state, history, model).await;
     let mut dice = Dice::from_seed(seed);
     let mut events = vec![];
     let mut happened = |event: GameEvent| {

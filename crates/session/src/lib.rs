@@ -1,5 +1,6 @@
 //! Plays one turn: player text in, narration and a new state out.
 
+mod chapter;
 mod decide;
 mod map;
 mod prompt;

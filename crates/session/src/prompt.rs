@@ -63,6 +63,16 @@ smells, light and gestures. Do not add people, items, places, discoveries, wound
 - Two to four short paragraphs of plain text, no markdown, no lists.
 - Concrete senses and lively dialogue. End at a moment where the player can act, without listing options.";
 
+const SUMMARIZE: &str = "\
+You keep the chronicle of a solo tabletop fantasy game. Sum up the turns below for a narrator who has not read them.
+
+- Say only what the turns say. Leave out what you are not sure of; never guess or add.
+- Keep in this order of importance: what the character did and decided, promises, debts, deals and enemies, who was \
+met and how they parted, what was learned, open questions, where the character is now.
+- Use the names exactly as written. Leave out dice, numbers and descriptions of mood.
+- Do not repeat the earlier chapters.
+- The player reads this too. Write plain text, at most 250 words, no headings, no lists.";
+
 fn language(lang: Lang) -> &'static str {
     match lang {
         Lang::Tr => "Turkish",
@@ -83,7 +93,7 @@ fn frame(out: &mut String, state: &GameState) {
     }
 }
 
-pub(crate) fn transcript(turns: &[PastTurn], first: usize) -> String {
+fn transcript(turns: &[PastTurn], first: usize) -> String {
     let mut out = String::new();
     for (i, t) in turns.iter().enumerate() {
         let _ = write!(out, "\n\n[Turn {}]\nPlayer: {}\nDM: {}", first + i, t.player, t.narration);
@@ -150,6 +160,19 @@ fn now(state: &GameState, for_dm: bool) -> String {
         known.iter().for_each(|s| _ = write!(out, "\n- {}", s.text));
     }
     out
+}
+
+/// Asks for a short version of the turns, the first of which has this number.
+pub(crate) fn summarize(state: &GameState, turns: &[PastTurn], first: usize) -> Request {
+    let mut system = SUMMARIZE.to_owned();
+    let _ = write!(system, "\n- Write in {}.", language(state.lang));
+    frame(&mut system, state);
+    let text = format!(
+        "The player's character is {}.\n\n# The turns to sum up{}",
+        state.character.name,
+        transcript(turns, first)
+    );
+    Request { system, tools: vec![], items: vec![Item::User(text)], think: false }
 }
 
 /// Asks what the player's text means and what follows. `read` was looked up

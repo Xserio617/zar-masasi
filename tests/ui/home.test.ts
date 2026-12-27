@@ -1,11 +1,22 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/svelte'
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/svelte'
 import { expect, test, vi } from 'vitest'
 import App from '../../src/App.svelte'
 import Home from '../../src/screens/Home.svelte'
+import type { Character } from '../../src/lib/api'
 import { type Handlers, backend, fail, view } from './helpers'
 
+const starter = (species: string, name: string): Character => ({
+  ...view().character,
+  species: species as Character['species'],
+  class: name as Character['class'],
+  max_hp: name === 'Wizard' ? 8 : 12,
+  items: [{ kind: name === 'Wizard' ? 'spellbook' : 'greatsword', count: 1 }, { kind: 'gold', count: 5 }],
+  story_items: [],
+  worn: [],
+})
+
 function open(handlers: Handlers) {
-  const b = backend(handlers)
+  const b = backend({ new_character: ({ species, class: c }) => starter(species, c), ...handlers })
   const onopen = vi.fn()
   render(Home, { lang: 'tr', onopen, onsettings: () => {} })
   return { ...b, onopen }
@@ -36,6 +47,8 @@ test('a new adventure asks for title, character and world', async () => {
   expect(calls.at(-1)!.args).toEqual({ title: 'Sis',
     premise: 'Liman',
     characterName: 'Ada',
+    species: 'Human',
+    class: 'Fighter',
     about: { gender: 'open', age: null, personality: '', past: '' },
   })
 })
@@ -84,4 +97,21 @@ test('the program can name the character', async () => {
   await fireEvent.click(screen.getByRole('button', { name: 'Rastgele isim' }))
   await waitFor(() => expect((screen.getByLabelText('Karakterinin adı') as HTMLInputElement).value).toBe('Brynora'))
   expect(calls.at(-1)).toMatchObject({ cmd: 'random_name', args: { gender: 'woman' } })
+})
+
+test('class and species are chosen and shown with what they bring', async () => {
+  const { calls, onopen } = open({ list_adventures: () => [], create_adventure: () => 9 })
+  await fireEvent.click(await screen.findByRole('button', { name: 'Yeni macera' }))
+  for (const [group, count] of [['Sınıfı', 4], ['Irkı', 4]] as const)
+    expect(within(screen.getByRole('group', { name: group })).getAllByRole('radio')).toHaveLength(count)
+  const start = () => screen.getByRole('region', { name: 'Başlangıçta' }).textContent
+  await waitFor(() => expect(start()).toMatch(/12 can.*Büyük kılıç/s))
+  await fireEvent.click(screen.getByRole('radio', { name: /Büyücü/ }))
+  await fireEvent.click(screen.getByRole('radio', { name: /Elf/ }))
+  await waitFor(() => expect(start()).toMatch(/8 can.*Büyü kitabı/s))
+  for (const [label, value] of [['Maceranın adı', 'Sis'], ['Karakterinin adı', 'Ada']] as const)
+    await fireEvent.input(screen.getByLabelText(label), { target: { value } })
+  await fireEvent.click(screen.getByRole('button', { name: 'Maceraya gir' }))
+  await waitFor(() => expect(onopen).toHaveBeenCalled())
+  expect(calls.at(-1)!.args).toMatchObject({ species: 'Elf', class: 'Wizard' })
 })

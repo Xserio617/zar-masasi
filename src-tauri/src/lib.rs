@@ -31,6 +31,7 @@ pub fn run() {
             commands::test_connection,
             commands::list_adventures,
             commands::create_adventure,
+            commands::new_character,
             commands::open_adventure,
             commands::edit_journal,
             commands::wear,

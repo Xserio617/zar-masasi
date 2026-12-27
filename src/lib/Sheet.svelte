@@ -100,7 +100,7 @@
     <Bag {lang} character={c} {events} {busy} {onwear} />
   {:else if tab === 'character'}
     <h2>{c.name}</h2>
-    <p>{[t(lang, 'sheet.class', { level: c.level }), ...who].join(', ')}</p>
+    <p>{[t(lang, 'sheet.class', { level: c.level, species: label(lang, 'species', c.species), name: label(lang, 'class', c.class) }), ...who].join(', ')}</p>
     {#if typeof c.life === 'object'}
       <p class="life">{t(lang, 'sheet.dying', c.life.dying)}</p>
     {:else if c.life === 'stable'}
@@ -115,6 +115,10 @@
     </div>
     <h3>{t(lang, 'sheet.skills')}</h3>
     <p>{c.skills.map((s) => label(lang, 'skill', s)).join(', ')}</p>
+    {#if label(lang, 'magic', c.class)}
+      <h3>{t(lang, 'sheet.magic')}</h3>
+      <p>{label(lang, 'magic', c.class)}</p>
+    {/if}
     {#each ['personality', 'past'] as const as part}
       {#if c.about[part]}
         <h3>{t(lang, `who.${part}`)}</h3>

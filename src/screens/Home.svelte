@@ -2,7 +2,21 @@
   import Diorama from '../lib/Diorama.svelte'
   import Token from '../lib/Token.svelte'
   import { PLAYER } from '../lib/people'
-  import { type AdventureInfo, type Gender, type Lang, codeOf, createAdventure, listAdventures, randomName } from '../lib/api'
+  import Hero from '../lib/Hero.svelte'
+  import Icon from '../lib/Icon.svelte'
+  import {
+    type AdventureInfo,
+    type Character,
+    type Class,
+    type Gender,
+    type Lang,
+    type Species,
+    codeOf,
+    createAdventure,
+    listAdventures,
+    newCharacter,
+    randomName,
+  } from '../lib/api'
   import { label, t } from '../lib/i18n'
 
   interface Props {
@@ -21,12 +35,26 @@
   const GENDERS: Gender[] = ['open', 'woman', 'man', 'nonbinary']
   let gender = $state<Gender>('open')
   let age = $state<number | null>(null)
+  const CLASSES: Class[] = ['Fighter', 'Rogue', 'Wizard', 'Cleric']
+  const SPECIES: Species[] = ['Human', 'Elf', 'Dwarf', 'Halfling']
+  let chosen = $state<Class>('Fighter')
+  let species = $state<Species>('Human')
+  /** What the chosen character starts as. */
+  let start = $state<Character>()
   let personality = $state('')
   let past = $state('')
   let error = $state('')
 
   const fail = (e: unknown) => (error = codeOf(e))
   listAdventures().then((list) => (games = list), fail)
+
+  $effect(() => {
+    if (!creating) return
+    let current = true
+    newCharacter(species, chosen).then((c) => current && (start = c), fail)
+    return () => (current = false)
+  })
+  const gold = $derived(start?.items.find((i) => i.kind === 'gold')?.count ?? 0)
 
   const day = (ms: number) => new Intl.DateTimeFormat(lang, { dateStyle: 'medium', timeStyle: 'short' }).format(ms)
 
@@ -36,7 +64,7 @@
     busy = true
     error = ''
     const about = { gender, age: age ?? null, personality, past }
-    await createAdventure(title, premise, name, about).then(onopen, fail)
+    await createAdventure({ title, premise, characterName: name, species, class: chosen, about }).then(onopen, fail)
     busy = false
   }
 </script>
@@ -64,8 +92,48 @@
             >{t(lang, 'home.random')}</button
           >
         </div>
-        <small>{t(lang, 'home.characterHint')}</small>
       </div>
+      <fieldset>
+        <legend>{t(lang, 'home.class')}</legend>
+        <div class="choices">
+          {#each CLASSES as c}
+            <label class="choice">
+              <input type="radio" name="class" value={c} bind:group={chosen} />
+              <b>{label(lang, 'class', c)}</b>
+              <span>{label(lang, 'role', c)}</span>
+            </label>
+          {/each}
+        </div>
+      </fieldset>
+      <fieldset>
+        <legend>{t(lang, 'home.species')}</legend>
+        <div class="choices">
+          {#each SPECIES as s}
+            <label class="choice">
+              <input type="radio" name="species" value={s} bind:group={species} />
+              <b>{label(lang, 'species', s)}</b>
+              <span>{label(lang, 'trait', s)}</span>
+            </label>
+          {/each}
+        </div>
+      </fieldset>
+      {#if start}
+        <section class="start" aria-label={t(lang, 'home.start')}>
+          <Hero character={start} />
+          <div>
+            <h2>{t(lang, 'home.start')}</h2>
+            <p>{t(lang, 'home.stats', { hp: start.max_hp, ac: start.ac, gold })}</p>
+            <ul class="gear">
+              {#each start.items.filter((i) => i.kind !== 'gold') as item (item.kind)}
+                <li>
+                  <Icon name={item.kind} scale={1} />{label(lang, 'tile', item.kind)}{item.count > 1 ? ` ×${item.count}` : ''}
+                </li>
+              {/each}
+            </ul>
+            {#if label(lang, 'magic', chosen)}<p>{t(lang, 'sheet.magic')}: {label(lang, 'magic', chosen)}</p>{/if}
+          </div>
+        </section>
+      {/if}
       <div class="pair">
         <label class="field">
           {t(lang, 'who.gender')}
@@ -94,7 +162,7 @@
     </form>
   {/if}
   {#if games?.length}
-    <ul>
+    <ul class="games">
       {#each games as g (g.id)}
         <li>
           <button onclick={() => onopen(g.id)}>
@@ -157,15 +225,80 @@
     grid-template-columns: 2fr 1fr;
     gap: 20px;
   }
-  small {
+  fieldset {
+    min-width: 0;
+    margin: 0;
+    padding: 0;
+    border: 0;
+  }
+  legend {
+    margin-bottom: 6px;
+    padding: 0;
+  }
+  .choices {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+  }
+  .choice {
+    display: grid;
+    align-content: start;
+    padding: 2px 8px 4px;
+    border: 8px solid;
+    border-image: url('../assets/ui/inset.png') 4 fill / 8px;
+    image-rendering: pixelated;
+    cursor: pointer;
+  }
+  .choice:hover,
+  .choice:has(:checked) {
+    border-image-source: url('../assets/ui/felt.png');
+  }
+  .choice:has(:checked) {
+    outline: 2px solid var(--brass);
+  }
+  .choice:has(:focus-visible) {
+    outline: 3px solid var(--bone);
+    outline-offset: 2px;
+  }
+  .choice input {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    opacity: 0;
+  }
+  .choice b {
+    font: 700 21px/1.3 var(--serif);
+  }
+  .choice span {
     font-size: 16px;
+    line-height: 1.3;
     color: var(--soft);
   }
-  ul {
+  .start {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    gap: 24px;
+    align-items: center;
+  }
+  .start h2 {
+    font: 700 23px/1.2 var(--serif);
+  }
+  .gear {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 2px 16px;
+    margin: 8px 0;
+  }
+  .gear li {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+  .games {
     display: grid;
     gap: 10px;
   }
-  li button {
+  .games button {
     display: grid;
     grid-template-columns: auto minmax(0, 1fr);
     gap: 1px 16px;
@@ -178,10 +311,10 @@
     text-align: left;
     overflow-wrap: anywhere;
   }
-  li button > :global(:first-child) {
+  .games button > :global(:first-child) {
     grid-row: span 2;
   }
-  li button:hover {
+  .games button:hover {
     border-image-source: url('../assets/ui/felt.png');
   }
   .name {

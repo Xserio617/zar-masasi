@@ -121,7 +121,7 @@ fn language(lang: Lang) -> &'static str {
 /// The part that changes only when a chapter ends.
 fn frame(out: &mut String, state: &GameState) {
     let c = &state.character;
-    let _ = write!(out, "\n\n# The player's character\n{}, a {} {}", c.name, c.species, c.class);
+    let _ = write!(out, "\n\n# The player's character\n{}, {:?} {:?}", c.name, c.species, c.class);
     match c.about.gender {
         Gender::Woman => out.push_str(", a woman"),
         Gender::Man => out.push_str(", a man"),
@@ -130,6 +130,18 @@ fn frame(out: &mut String, state: &GameState) {
     }
     if let Some(age) = c.about.age {
         let _ = write!(out, ", {age} years old");
+    }
+    let cantrips = c.class.cantrips();
+    if !c.species.traits().is_empty() {
+        let _ = write!(out, "\nBy birth: {}", c.species.traits());
+    }
+    if !cantrips.is_empty() {
+        let _ = write!(
+            out,
+            "\nMagic: {}. These small spells work as often as they like, without a check unless somebody resists. \
+             They know no other spells yet",
+            cantrips.join(", ")
+        );
     }
     for (title, text) in [("Personality", &c.about.personality), ("Past", &c.about.past)] {
         if !text.trim().is_empty() {

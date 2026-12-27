@@ -6,7 +6,7 @@
 -- the top and bottom, at the sides, all around, and at the four corners only; src/lib/blocks.ts puts blocks together
 -- from quarters of them. "grass:1" and so on are loose details or other versions.
 
-local T, COLS, ROWS, TALL_FROM = 32, 16, 13, 11
+local T, COLS, ROWS, TALL_FROM = 32, 16, 14, 12
 
 -- Ramps run from dark to light.
 local R = {
@@ -951,6 +951,131 @@ icon("thing_idol", function()
 end)
 icon("thing_box", function() box(5, 14, 22, 13, R.violet, 3); box(4, 9, 24, 6, R.violet, 4); rect(4, 14, 24, 1, INK); for _, x in ipairs { 4, 25 } do rect(x, 9, 3, 18, R.brass[3]); rect(x, 9, 1, 18, R.brass[5]) end; rect(4, 25, 24, 2, R.brass[3]); box(13, 12, 6, 6, R.brass, 4); gem(16, 15, 2, R.red) end)
 
+-- Bag: what the other classes start with ----------------------------------
+
+local function vest(ramp, y1, l, r, paint) -- something worn on the body, with short sleeves
+  for y = 5, y1 do
+    local a, b = l, r
+    if y < 13 then a, b = 5, 26 end
+    if y == 5 then a, b = 8, 23 end
+    for x = a, b do if not (y > 9 and y < 13 and (x == l or x == r)) then px(x, y, paint and paint(x, y) or tone(ramp, .78 - (x - 5) * .018 - (y - 5) * .008, x, y, .3)) end end
+  end
+end
+icon("leather_armor", function()
+  vest(R.wood, 27, 9, 22); for x = 13, 18 do rect(x, 5, 1, (x == 13 or x == 18) and 2 or 4, INK) end
+  line(15, 9, 15, 19, R.wood[1]); for y = 10, 18, 2 do px(14, y, R.cloth[5]); px(16, y + 1, R.cloth[5]) end
+  for y = 9, 17, 4 do for _, x in ipairs { 11, 20 } do px(x, y, R.brass[6]); px(x, y + 1, R.brass[3]) end end
+  for _, x in ipairs { 7, 24 } do px(x, 8, R.brass[6]); px(x, 9, R.brass[3]) end
+  rect(9, 20, 14, 2, R.wood[2]); rect(9, 20, 14, 1, R.wood[3]); box(14, 19, 4, 4, R.brass, 4)
+  for x = 12, 20, 4 do line(x, 23, x, 27, R.wood[1]) end; for x = 12, 20, 4 do clear(x, 27) end
+end)
+icon("chain_shirt", function()
+  vest(R.iron, 23, 9, 22, function(x, y)
+    local ringed, v = (x + y % 2 * 2) % 4, .66 - (x - 5) * .016
+    return tone(R.iron, (ringed == 0 and y % 2 == 0) and v - .32 or ringed == 1 and v + .22 or v, x, y, .1)
+  end)
+  for x = 12, 19 do rect(x, 5, 1, (x == 12 or x == 19) and 2 or 4, INK) end; rect(12, 9, 8, 1, R.wood[4])
+  rect(5, 12, 4, 1, R.wood[4]); rect(23, 12, 4, 1, R.wood[4]); for x = 10, 22, 3 do clear(x, 23) end
+end)
+icon("robe", function()
+  for y = 5, 28 do
+    local w = y < 15 and 6 or 6 + (y - 15) * .32
+    for x = floor(16 - w), floor(15 + w) do px(x, y, tone(R.sea, .7 - (x - 6) * .02 + sin(x * 1.1 + y * .05) * .13, x, y, .25)) end
+  end
+  for y = 6, 20 do local d = (y - 6) * .42; for x = 0, y > 15 and 5 or 4 do
+    px(floor(9 - d) + x - 1, y, tone(R.sea, .75 - x * .06, x, y, .3)); px(floor(22 + d) - x + 1, y, tone(R.sea, .5 - (4 - x) * .05, x, y, .3))
+  end end
+  rect(1, 20, 6, 1, R.brass[5]); rect(25, 20, 6, 1, R.brass[4]); rect(15, 7, 2, 22, R.brass[4]); rect(15, 7, 1, 22, R.brass[6])
+  rect(11, 4, 10, 3, R.brass[4]); rect(11, 4, 10, 1, R.brass[6]); rect(14, 4, 4, 3, INK); rect(10, 16, 12, 2, R.wood[4]); line(18, 18, 19, 23, R.wood[5])
+end)
+icon("shield", function()
+  for y = 4, 28 do
+    local w = y < 15 and 11 or 11 * math.sqrt(max(0, 1 - ((y - 15) / 14) ^ 2))
+    for x = floor(16 - w), floor(15 + w) do
+      local rim = y < 6 or x < 16 - w + 2 or x > 14 + w - 1 or y > 26
+      px(x, y, rim and tone(R.brass, .8 - (x - 5) * .02, x, y, .2) or tone(R.iron, .8 - (x - 5) * .022 - (y - 4) * .008, x, y, .25))
+    end
+  end
+  rect(15, 6, 2, 20, R.iron[3]); rect(15, 6, 1, 20, R.iron[6]); ball(16, 14, 4, 4, R.brass, .25, 1)
+  for _, p in ipairs { { 8, 8 }, { 22, 8 }, { 9, 19 }, { 21, 19 } } do px(p[1], p[2], R.brass[6]); px(p[1], p[2] + 1, R.brass[2]) end
+end)
+icon("shortsword", function()
+  blade(11, 19, 12, 3); px(25, 6, R.iron[6]); px(26, 5, R.iron[6]); px(26, 6, R.iron[5])
+  line(7, 16, 15, 24, R.brass[2], 3); line(7, 16, 15, 24, R.brass[5]); line(5, 26, 10, 21, R.wood[3], 3); px(7, 24, R.wood[6]); px(9, 22, R.wood[6]); ball(5, 27, 2.2, 2.2, R.brass, .3, 1)
+end)
+icon("dagger", function()
+  blade(14, 16, 6, 3); px(22, 9, R.iron[6]); px(23, 8, R.iron[6]); px(23, 9, R.iron[4])
+  line(11, 14, 17, 20, R.iron[2], 3); line(11, 14, 17, 20, R.iron[5]); line(7, 24, 13, 18, R.red[2], 3); for i = 0, 2 do px(8 + i * 2, 23 - i * 2, R.red[5]) end; ball(7, 25, 2, 2, R.iron, .4, 1)
+end)
+icon("shortbow", function()
+  for i = 0, 60 do
+    local t = i / 60; local u = t * 2 - 1
+    local x, y = 5 + 21 * t, 26 - 21 * t; local d = (1 - u * u) * 7.5
+    x, y = floor(x - d * .72), floor(y - d * .72)
+    rect(x, y, 3, 2, R.wood[3]); px(x, y, R.wood[6]); px(x + 1, y, R.wood[5])
+  end
+  line(6, 27, 27, 6, R.cloth[6]); ball(11, 11, 2.6, 2.6, R.red, .2, .9)
+  for _, p in ipairs { { 5, 26 }, { 26, 5 } } do rect(p[1], p[2], 3, 3, R.brass[4]); px(p[1], p[2], R.brass[6]) end
+end)
+icon("arrows", function()
+  for i, x in ipairs { 11, 15, 19 } do
+    local y = i == 2 and 2 or 4
+    rect(x, y, 2, 12, R.wood[5]); for k = 0, 5 do rect(x - 1, y + k, 1, 1, i == 2 and R.red[5] or R.cloth[6]); rect(x + 2, y + k, 1, 1, i == 2 and R.red[3] or R.cloth[4]) end; rect(x, y, 2, 6, i == 2 and R.red[4] or R.cloth[5])
+  end
+  for y = 12, 29 do local w = 7 - (y - 12) * .12; for x = floor(16 - w), floor(15 + w) do px(x, y, tone(R.wood, .74 - (x - 9) * .035, x, y, .3)) end end
+  rect(8, 12, 16, 3, R.brass[3]); rect(8, 12, 16, 1, R.brass[5]); rect(10, 25, 12, 2, R.brass[3]); rect(10, 25, 12, 1, R.brass[5]); line(12, 17, 19, 23, R.wood[2]); line(19, 17, 12, 23, R.wood[2])
+end)
+icon("quarterstaff", function()
+  line(5, 27, 22, 10, R.wood[2], 3); line(5, 26, 22, 9, R.wood[4], 2); line(5, 26, 22, 9, R.wood[6])
+  line(10, 21, 13, 24, R.wood[1]); rect(4, 26, 4, 3, R.iron[4]); px(4, 26, R.iron[6]); line(18, 10, 23, 15, R.brass[2], 2); line(18, 10, 23, 15, R.brass[5])
+  ball(24.5, 7.5, 4.6, 4.6, R.sea, .35, 1); rect(22, 5, 2, 2, R.snow[6])
+end)
+icon("mace", function()
+  line(5, 27, 18, 14, R.wood[2], 3); line(5, 26, 18, 13, R.wood[5]); ball(5.5, 27, 2, 2, R.brass, .3, 1); for i = 0, 2 do px(8 + i * 2, 24 - i * 2, R.red[4]) end
+  for _, p in ipairs { { 16, 6 }, { 26, 16 }, { 22, 3 }, { 29, 10 }, { 15, 12 }, { 20, 17 } } do line(22, 10, p[1], p[2], R.iron[3], 3); line(22, 10, p[1], p[2], R.iron[5]) end
+  ball(22, 10, 5, 5, R.iron, .2, 1)
+end)
+icon("thieves_tools", function()
+  for y = 12, 27 do for x = 3, 28 do px(x, y, tone(R.wood, .72 - (x - 3) * .013 - (y - 12) * .01, x, y, .3)) end end
+  rect(3, 19, 26, 1, R.wood[1]); rect(3, 20, 26, 1, R.wood[5])
+  for i, x in ipairs { 6, 11, 16, 21, 25 } do
+    local top = ({ 5, 7, 4, 7, 6 })[i]
+    rect(x, top, 2, 15 - top + 4, R.iron[4]); rect(x, top, 1, 15 - top + 4, R.iron[6])
+    if i == 1 or i == 4 then rect(x + 1, top, 3, 2, R.iron[5]) elseif i == 3 then frame(x - 1, top - 1, 4, 4, R.iron[5]) elseif i == 2 then px(x + 2, top + 1, R.iron[5]); px(x + 2, top + 3, R.iron[5]) end
+    px(x, 22, R.brass[5]); px(x + 1, 22, R.brass[3])
+  end
+  rect(3, 25, 26, 1, R.red[4])
+end)
+icon("holy_symbol", function()
+  for i = 0, 20 do local t = i / 20; px(floor(5 + t * 10), floor(3 + t * 8), R.brass[i % 2 == 0 and 6 or 3]); px(floor(26 - t * 10), floor(3 + t * 8), R.brass[i % 2 == 0 and 5 or 2]) end
+  for i = 0, 7 do local a = i * math.pi / 4; local far = i % 2 == 0 and 10 or 8; line(floor(16 + math.cos(a) * 5), floor(19 + sin(a) * 5), floor(16 + math.cos(a) * far), floor(19 + sin(a) * far), R.brass[i > 1 and i < 6 and 5 or 3], 2) end
+  ball(16.5, 19.5, 6, 6, R.brass, .3, 1); ball(16.5, 19.5, 2.6, 2.6, R.snow, .5, 1)
+end)
+icon("spellbook", function()
+  rect(8, 7, 19, 21, R.paper[4]); for y = 24, 27 do rect(8, y, 19, 1, R.paper[y % 2 == 0 and 5 or 3]) end; for x = 24, 26 do rect(x, 7, 1, 21, R.paper[x % 2 == 0 and 5 or 3]) end
+  for y = 4, 24 do for x = 5, 24 do px(x, y, tone(R.violet, .78 - (x - 5) * .018 - (y - 4) * .01, x, y, .3)) end end
+  rect(5, 4, 3, 21, R.violet[2]); rect(5, 4, 1, 24, R.violet[4]); rect(5, 25, 3, 3, R.violet[2])
+  for _, p in ipairs { { 21, 4 }, { 21, 21 } } do rect(p[1], p[2], 4, 4, R.brass[4]); rect(p[1], p[2], 4, 1, R.brass[6]) end
+  frame(10, 9, 11, 11, R.brass[4]); line(15, 7, 15, 21, R.brass[3]); line(8, 14, 22, 14, R.brass[3]); gem(15.5, 14.5, 3.4, R.sea); box(23, 13, 5, 4, R.brass, 4)
+end)
+local function backpack(ramp, strap) -- the body of a pack with its flap
+  for y = 10, 28 do for x = (y > 26 and 7 or 6), (y > 26 and 24 or 25) do px(x, y, tone(ramp, .74 - (x - 6) * .016 - (y - 10) * .01, x, y, .3)) end end
+  for y = 10, 17 do for x = 7, 24 do px(x, y, tone(ramp, .52 - (x - 6) * .012, x, y, .3)) end end
+  rect(7, 18, 18, 1, ramp[1]); for _, x in ipairs { 10, 19 } do rect(x, 10, 3, 11, strap[3]); rect(x, 10, 1, 11, strap[5]); box(x - 1, 19, 5, 3, R.brass, 4) end
+end
+icon("burglars_pack", function()
+  for i = 0, 2 do ring(16, 8 - i, 8 - i * 1.5, 2, R.cloth) end; backpack(R.slate, R.wood)
+  rect(26, 12, 2, 3, R.iron[4]); box(25, 15, 5, 8, R.iron, 3); rect(26, 17, 3, 4, R.fire[4]); px(27, 18, R.fire[5]); line(2, 27, 5, 12, R.iron[5], 2); rect(2, 11, 4, 2, R.iron[4])
+end)
+icon("scholars_pack", function()
+  for i, x in ipairs { 8, 14, 20 } do local y = ({ 4, 2, 5 })[i]; post(x, y, 5, 12, R.paper, .4, 1); oval(x + 2.5, y + .5, 2.5, 1.4, R.paper[6]); px(x + 2, y, R.paper[2]); rect(x, y + 4, 5, 1, R.red[4]) end
+  backpack(R.wood, R.red); line(28, 11, 26, 24, R.cloth[6], 2); line(29, 9, 28, 14, R.sea[5])
+end)
+icon("priests_pack", function()
+  for y = 4, 10 do for x = 5, 26 do px(x, y, tone(R.red, .8 - (y - 4) * .08, x, y, .3)) end end; for _, x in ipairs { 5, 26 } do ball(x, 7, 2.6, 3.6, R.red, .2, 1); px(x, 7, R.red[1]) end
+  backpack(R.cloth, R.wood); ball(16, 24.5, 3, 3, R.brass, .3, 1); rect(15, 23, 2, 4, R.snow[6]); rect(14, 24, 4, 1, R.snow[6]); candle(28, 15, 12); candle(2, 17, 10)
+end)
+
 -- Write ----------------------------------------------------------------
 
 sprite.cels[1].image = img
@@ -1036,7 +1161,7 @@ end)
 
 local LAYERS = {}
 local function layer(draw) LAYERS[#LAYERS + 1] = draw end
-local SKIN = { 0x5a3324, 0x8a5538, 0xb67a52, 0xd49a6c, 0xe9bd8f, 0xf7dcb5 }
+local SKIN = { 0x3b4148, 0x59616a, 0x7b848d, 0x9aa3ab, 0xb9c1c7, 0xd8dee2 } -- the grey of the dummy
 local function limb(x0, y0, x1, y1, r0, r1, ramp, lo, hi)
   local n = max(abs(x1 - x0), abs(y1 - y0))
   for i = 0, n do local k = i / n; ball(x0 + (x1 - x0) * k, y0 + (y1 - y0) * k, r0 + (r1 - r0) * k, r0 + (r1 - r0) * k, ramp, lo, hi) end
@@ -1055,27 +1180,42 @@ end)
 layer(function() -- a pack, behind the body
   shape({ { 20, 21, 14, 33 }, { 22, 39, 12, 35 } }, R.wood, .7, .4); shape({ { 15, 19, 12, 35 } }, R.leaf, .8, .5); rect(16, 15, 2, 5, R.leaf[2]); rect(30, 15, 2, 5, R.leaf[2]); outline()
 end)
-layer(function() -- body, in a linen shirt
-  limb(20.5, 41, 19, 57, 3.6, 2.8, R.earth, .1, .75); limb(27.5, 41, 29, 57, 3.6, 2.8, R.earth, .05, .65)
-  shape({ { 52, 58, 15, 21 }, { 59, 61, 13, 21 } }, R.wood, .72, .4); shape({ { 52, 58, 27, 33 }, { 59, 61, 27, 35 } }, R.wood, .62, .4); rect(15, 52, 7, 1, R.wood[6]); rect(27, 52, 7, 1, R.wood[5])
-  limb(15, 26, 12, 38, 3.2, 2.3, R.cloth, .3, .95); limb(33, 26, 36, 38, 3.2, 2.3, R.cloth, .15, .8)
-  ball(11.5, 41, 2.6, 2.6, SKIN, .3, 1); ball(36.5, 41, 2.6, 2.6, SKIN, .2, .9)
-  shape({ { 22, 22, 17, 30 }, { 23, 24, 15, 32 }, { 25, 33, 16, 31 }, { 34, 42, 17, 30 } }, R.cloth, .85, .45)
-  rect(21, 19, 6, 4, SKIN[3]); rect(22, 23, 4, 1, SKIN[4]); rect(23, 24, 2, 2, SKIN[3]); line(23, 26, 23, 30, R.cloth[2]); px(22, 27, R.cloth[1]); px(24, 29, R.cloth[1])
-  rect(17, 37, 14, 3, R.wood[3]); rect(17, 37, 14, 1, R.wood[5]); box(22, 36, 4, 5, R.brass, 4)
-  ball(24, 13, 6.6, 7.4, SKIN, .3, 1)
-  for y = 4, 16 do for x = 16, 31 do
-    local dx, dy = (x + .5 - 24) / 7.8, (y + .5 - 11.5) / 8
-    if dx * dx + dy * dy <= 1 and (y < 9 - (x - 19) * .12 or x < 18 or x > 29) then px(x, y, tone(R.earth, .55 - (x - 16) * .016 - (y - 4) * .012, x, y, .5)) end
-  end end
-  rect(20, 12, 2, 1, INK); rect(26, 12, 2, 1, INK); px(21, 13, 0x25596f); px(26, 13, 0x25596f); rect(20, 13, 1, 1, R.snow[6]); rect(27, 13, 1, 1, R.snow[6]); px(24, 15, SKIN[2]); rect(22, 17, 4, 1, SKIN[2])
+layer(function() -- the dummy: grey, with joints and without a face, so it can be anybody
+  limb(20.5, 40, 19.5, 50, 3.4, 2.7, SKIN, .15, .95); limb(27.5, 40, 28.5, 50, 3.4, 2.7, SKIN, .05, .8)
+  limb(19.5, 53, 19, 59, 2.7, 2.2, SKIN, .15, .95); limb(28.5, 53, 29, 59, 2.7, 2.2, SKIN, .05, .8)
+  ball(17.8, 60.4, 4, 2, SKIN, .1, .9); ball(30.2, 60.4, 4, 2, SKIN, .05, .8)
+  limb(15, 26, 13.4, 31, 3, 2.4, SKIN, .2, 1); limb(33, 26, 34.6, 31, 3, 2.4, SKIN, .1, .85)
+  limb(13, 34, 12, 38, 2.3, 2, SKIN, .2, 1); limb(35, 34, 36, 38, 2.3, 2, SKIN, .1, .85)
+  ball(11.5, 41.5, 2.4, 2.6, SKIN, .3, 1); ball(36.5, 41.5, 2.4, 2.6, SKIN, .2, .9)
+  shape({ { 22, 22, 18, 29 }, { 23, 24, 16, 31 }, { 25, 29, 16, 31 }, { 30, 32, 17, 30 }, { 33, 35, 18, 29 }, { 36, 41, 17, 30 } }, SKIN, .92, .55)
+  rect(22, 19, 4, 4, SKIN[2]); rect(22, 19, 1, 4, SKIN[3])
+  ball(24, 12, 6.4, 8, SKIN, .2, 1)
+  -- Joints, and the seam where the halves of the body meet.
+  for _, p in ipairs { { 19.5, 51.5 }, { 28.5, 51.5 }, { 13, 32.5 }, { 35, 32.5 } } do ball(p[1], p[2], 1.9, 1.9, SKIN, 0, .5) end
+  rect(18, 34, 12, 1, SKIN[2]); line(24, 24, 24, 33, SKIN[3]); line(24, 6, 24, 18, SKIN[4])
   outline()
 end)
+local function mail(y0, y1, l, r) for y = y0, y1 do for x = l, r do
+  local ringed = (x + y % 2 * 2) % 4
+  px(x, y, tone(R.iron, .68 - (x - 14) * .016 + ((ringed == 0 and y % 2 == 0) and -.32 or ringed == 1 and .2 or 0), x, y, .1))
+end end end
+local function belt() rect(16, 37, 16, 2, R.wood[3]); rect(16, 37, 16, 1, R.wood[5]); box(22, 36, 4, 4, R.brass, 4) end
+layer(function() -- a robe down to the ground
+  for y = 22, 59 do local w = y < 36 and 8 or 8 + (y - 36) * .16; for x = floor(24 - w), floor(23 + w) do px(x, y, tone(R.sea, .62 - (x - 14) * .018 + sin(x * .9 + y * .04) * .12, x, y, .25)) end end
+  limb(15, 25, 12.5, 37, 3.4, 4.2, R.sea, .15, .8); limb(33, 25, 35.5, 37, 3.4, 4.2, R.sea, .05, .65)
+  rect(23, 22, 2, 38, R.brass[4]); rect(20, 21, 8, 2, R.brass[5]); rect(16, 36, 16, 2, R.wood[4]); line(26, 38, 27, 46, R.wood[4]); outline()
+end)
+layer(function() -- leather armour
+  shape({ { 22, 22, 17, 30 }, { 23, 24, 14, 33 }, { 25, 36, 16, 31 }, { 39, 44, 16, 31 } }, R.wood, .85, .5)
+  ball(14.5, 25, 3.6, 3, R.wood, .3, 1); ball(33.5, 25, 3.6, 3, R.wood, .2, .85)
+  for y = 27, 35, 4 do for x = 18, 30, 4 do px(x, y, R.brass[5]) end end; line(24, 24, 24, 35, R.wood[1]); for x = 19, 29, 5 do line(x, 39, x, 44, R.wood[1]) end
+  rect(21, 22, 6, 1, INK); belt(); outline()
+end)
+layer(function() -- a chain shirt
+  mail(22, 22, 17, 30); mail(23, 24, 14, 33); mail(25, 28, 13, 34); mail(29, 40, 16, 31); for x = 16, 31, 3 do clear(x, 40) end
+  rect(21, 22, 6, 1, INK); belt(); outline()
+end)
 layer(function() -- chain mail
-  local function mail(y0, y1, l, r) for y = y0, y1 do for x = l, r do
-    local ringed = (x + y % 2 * 2) % 4
-    px(x, y, tone(R.iron, .68 - (x - 14) * .016 + ((ringed == 0 and y % 2 == 0) and -.32 or ringed == 1 and .2 or 0), x, y, .1))
-  end end end
   mail(22, 22, 17, 30); mail(23, 24, 14, 33); mail(25, 31, 12, 35); mail(32, 47, 16, 31)
   for y = 27, 31 do px(16, y, INK); px(31, y, INK) end
   rect(12, 31, 4, 1, R.brass[3]); rect(32, 31, 4, 1, R.brass[3]); for x = 16, 31, 3 do clear(x, 47) end; rect(21, 22, 6, 2, INK); rect(23, 42, 2, 6, INK)
@@ -1084,6 +1224,7 @@ end)
 layer(function() for i = 0, 10 do px(16 + i * .35, 23 + i, R.wood[4]); px(17 + i * .35, 23 + i, R.wood[2]); px(31 - i * .35, 23 + i, R.wood[4]); px(30 - i * .35, 23 + i, R.wood[2]) end end) -- straps
 layer(function() rect(17, 22, 14, 2, R.leaf[4]); rect(17, 22, 14, 1, R.leaf[5]); ball(24, 24, 2.4, 2.4, R.brass, .4, 1); outline() end) -- clasp of the cloak
 layer(function() line(20, 23, 24, 30, R.brass[4]); line(28, 23, 24, 30, R.brass[3]); ball(24.5, 31.5, 2.6, 2.6, R.sea, .4, 1); px(23, 30, R.sea[6]); end) -- an amulet
+layer(function() line(20, 23, 24, 29, R.brass[5]); line(28, 23, 24, 29, R.brass[4]); rect(20, 31, 9, 1, R.brass[4]); rect(24, 27, 1, 9, R.brass[4]); ball(24.5, 31.5, 3, 3, R.brass, .4, 1); px(24, 31, R.snow[6]) end) -- a holy symbol
 layer(function() box(28, 40, 6, 7, R.wood, 4); rect(28, 42, 6, 1, R.wood[2]); px(31, 43, R.brass[5]); outline() end) -- something on the belt
 layer(function() -- a mask
   for y = 9, 16 do for x = 17, 30 do local dx, dy = (x + .5 - 24) / 7.2, (y + .5 - 11.5) / 5; if dx * dx + dy * dy <= 1 then px(x, y, tone(R.paper, .92 - (x - 17) * .03, x, y, .3)) end end end
@@ -1102,12 +1243,32 @@ layer(function() -- a javelin
   rect(10, 8, 2, 52, R.wood[4]); rect(10, 8, 1, 52, R.wood[6]); for y = 1, 8 do local w = min(y, 9 - y, 3); rect(11 - w, y, w * 2, 1, R.iron[4]); rect(11 - w, y, w, 1, R.iron[6]) end
   rect(9, 9, 4, 2, R.red[4]); outline(); ball(11.5, 42, 2.8, 2.2, SKIN, .3, 1)
 end)
+layer(function() -- a shortsword
+  for y = 14, 36 do local w = y < 16 and 1 or 3; rect(11, y, w, 1, R.iron[5]); px(11, y, R.iron[6]) end; box(7, 36, 9, 2, R.brass, 4); rect(11, 38, 2, 8, R.wood[3]); ball(11.8, 47, 1.7, 1.7, R.brass, .3, 1); outline(); ball(11.5, 42, 2.8, 2.2, SKIN, .3, 1)
+end)
+layer(function() -- a shortbow
+  for y = 22, 60 do local t = (y - 41) / 19; local x = 10 - (1 - t * t) * 7 + 3; rect(floor(x) - 1, y, 2, 1, R.wood[4]); px(floor(x) - 1, y, R.wood[6]); px(12, y, R.cloth[6]) end
+  rect(4, 38, 4, 7, R.wood[2]); outline(); ball(7, 42, 2.8, 2.2, SKIN, .3, 1)
+end)
+layer(function() -- a quarterstaff
+  rect(10, 9, 3, 52, R.wood[4]); rect(10, 9, 1, 52, R.wood[6]); rect(12, 9, 1, 52, R.wood[2]); box(9, 10, 5, 3, R.brass, 4); box(9, 58, 5, 3, R.iron, 4); ball(11.5, 6.5, 3.4, 4, R.sea, .4, 1); px(10, 5, R.snow[6]); outline(); ball(11.5, 42, 2.8, 2.2, SKIN, .3, 1)
+end)
+layer(function() -- a mace
+  rect(10, 26, 3, 22, R.wood[3]); rect(10, 26, 1, 22, R.wood[5]); ball(11.5, 21, 3.6, 5, R.iron, .2, 1); for _, x in ipairs { 6, 15 } do rect(x, 18, 2, 7, R.iron[5]) end; rect(11, 14, 1, 13, R.iron[6]); outline(); ball(11.5, 42, 2.8, 2.2, SKIN, .3, 1)
+end)
 layer(function() -- a dagger
   for y = 26, 37 do local w = y < 28 and 1 or 3; rect(11, y, w, 1, R.iron[5]); px(11, y, R.iron[6]) end; box(8, 37, 8, 2, R.brass, 4); rect(11, 39, 2, 7, R.wood[3]); outline(); ball(11.5, 42, 2.8, 2.2, SKIN, .3, 1)
 end)
 layer(function() -- a shield
   for y = 27, 50 do local w = y < 38 and 8 or 8 - ((y - 38) / 12.5) ^ 2 * 8; for x = floor(37 - w), floor(36 + w) do px(x, y, tone((x < 37) == (y < 37) and R.red or R.sea, .66 - (x - 29) * .014, x, y, .3)) end end
   rect(29, 27, 16, 1, R.brass[5]); rect(36, 27, 2, 22, R.brass[4]); rect(30, 36, 14, 2, R.brass[4]); ball(37, 37, 3, 3, R.brass, .3, 1); outline()
+end)
+layer(function() -- a shield of steel
+  for y = 27, 50 do local w = y < 38 and 8 or 8 - ((y - 38) / 12.5) ^ 2 * 8; for x = floor(37 - w), floor(36 + w) do
+    local rim = y < 29 or x < 38 - w or x > 35 + w or y > 48
+    px(x, y, tone(rim and R.brass or R.iron, .8 - (x - 29) * .022, x, y, .25))
+  end end
+  rect(36, 29, 2, 19, R.iron[6]); ball(37, 37, 3, 3, R.brass, .3, 1); outline()
 end)
 layer(function() rect(35, 30, 3, 17, R.wood[3]); rect(35, 30, 1, 17, R.wood[5]); box(34, 27, 5, 4, R.iron, 3); outline(); flame(36.5, 27, 9, 15); ball(36.5, 42, 2.8, 2.2, SKIN, .3, 1) end) -- a torch
 layer(function() rect(35, 42, 3, 1, R.brass[5]); px(36, 41, R.red[5]) end) -- a ring

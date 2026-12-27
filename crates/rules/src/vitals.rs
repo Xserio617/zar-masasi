@@ -1,4 +1,4 @@
-use crate::{Character, Dice, Life, RuleError};
+use crate::{Character, Dice, Life, RuleError, check::d20};
 
 fn dying(successes: u8, failures: u8) -> Life {
     if failures >= 3 {
@@ -49,7 +49,7 @@ pub fn death_save(c: &mut Character, d: &mut Dice) -> Result<u32, RuleError> {
     let Life::Dying { successes, failures } = c.life else {
         return Err(RuleError::NotDying);
     };
-    let roll = d.roll(20);
+    let roll = d20(c, d);
     match roll {
         20 => heal(c, 1)?,
         10..=19 => c.life = dying(successes + 1, failures),

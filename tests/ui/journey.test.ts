@@ -162,3 +162,13 @@ test('a sentence that was read before the die is not read again', async () => {
   expect(story().match(/Basamakları/g)).toHaveLength(1)
   expect(story()).toContain('Karanlık.')
 })
+
+test('the sheet says class and species, and the magic they know', async () => {
+  const v = view()
+  Object.assign(v.character, { species: 'Halfling', class: 'Cleric', level: 2 })
+  await open({}, { view: v })
+  await fireEvent.click(screen.getByRole('tab', { name: 'Karakter' }))
+  const sheet = screen.getByRole('tabpanel').textContent
+  expect(sheet).toContain('Buçukluk Rahip, 2. seviye')
+  expect(sheet).toMatch(/Büyüleri.*Yol Gösterme/s)
+})

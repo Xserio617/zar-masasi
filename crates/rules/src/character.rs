@@ -1,6 +1,6 @@
 use serde::{Deserialize, Serialize};
 
-use crate::{Worn, gear::starting_gear};
+use crate::{Class, Species, Worn, gear::starting_gear};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -59,6 +59,19 @@ pub struct Abilities {
     pub cha: u8,
 }
 
+impl Abilities {
+    pub(crate) fn score_mut(&mut self, ability: Ability) -> &mut u8 {
+        match ability {
+            Ability::Str => &mut self.str,
+            Ability::Dex => &mut self.dex,
+            Ability::Con => &mut self.con,
+            Ability::Int => &mut self.int,
+            Ability::Wis => &mut self.wis,
+            Ability::Cha => &mut self.cha,
+        }
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Life {
@@ -77,11 +90,49 @@ pub enum ItemKind {
     Javelin,
     DungeoneersPack,
     Gold,
+    LeatherArmor,
+    ChainShirt,
+    Robe,
+    Shield,
+    Shortsword,
+    Dagger,
+    Shortbow,
+    Arrows,
+    Quarterstaff,
+    Mace,
+    ThievesTools,
+    HolySymbol,
+    Spellbook,
+    BurglarsPack,
+    ScholarsPack,
+    PriestsPack,
 }
 
 impl ItemKind {
-    pub const ALL: [Self; 6] =
-        [Self::ChainMail, Self::Greatsword, Self::Flail, Self::Javelin, Self::DungeoneersPack, Self::Gold];
+    pub const ALL: [Self; 22] = [
+        Self::ChainMail,
+        Self::Greatsword,
+        Self::Flail,
+        Self::Javelin,
+        Self::DungeoneersPack,
+        Self::Gold,
+        Self::LeatherArmor,
+        Self::ChainShirt,
+        Self::Robe,
+        Self::Shield,
+        Self::Shortsword,
+        Self::Dagger,
+        Self::Shortbow,
+        Self::Arrows,
+        Self::Quarterstaff,
+        Self::Mace,
+        Self::ThievesTools,
+        Self::HolySymbol,
+        Self::Spellbook,
+        Self::BurglarsPack,
+        Self::ScholarsPack,
+        Self::PriestsPack,
+    ];
 
     pub fn name(self) -> &'static str {
         match self {
@@ -91,6 +142,22 @@ impl ItemKind {
             Self::Javelin => "javelin",
             Self::DungeoneersPack => "dungeoneers_pack",
             Self::Gold => "gold",
+            Self::LeatherArmor => "leather_armor",
+            Self::ChainShirt => "chain_shirt",
+            Self::Robe => "robe",
+            Self::Shield => "shield",
+            Self::Shortsword => "shortsword",
+            Self::Dagger => "dagger",
+            Self::Shortbow => "shortbow",
+            Self::Arrows => "arrows",
+            Self::Quarterstaff => "quarterstaff",
+            Self::Mace => "mace",
+            Self::ThievesTools => "thieves_tools",
+            Self::HolySymbol => "holy_symbol",
+            Self::Spellbook => "spellbook",
+            Self::BurglarsPack => "burglars_pack",
+            Self::ScholarsPack => "scholars_pack",
+            Self::PriestsPack => "priests_pack",
         }
     }
 }
@@ -228,8 +295,8 @@ pub struct Character {
     pub name: String,
     #[serde(default)]
     pub about: About,
-    pub species: String,
-    pub class: String,
+    pub species: Species,
+    pub class: Class,
     pub level: u8,
     #[serde(default)]
     pub xp: u32,
@@ -249,34 +316,9 @@ pub struct Character {
 }
 
 impl Character {
-    /// Ready-made level 1 fighter, used until character creation exists.
+    /// A human fighter, which is what every character was before there was a choice.
     pub fn starter(name: &str) -> Self {
-        Self {
-            name: name.to_owned(),
-            about: About::default(),
-            species: "Human".to_owned(),
-            class: "Fighter".to_owned(),
-            level: 1,
-            xp: 0,
-            abilities: Abilities { str: 17, dex: 13, con: 15, int: 8, wis: 12, cha: 10 },
-            skills: vec![Skill::Athletics, Skill::Intimidation, Skill::Perception, Skill::Survival],
-            hp: 12,
-            max_hp: 12,
-            ac: 16,
-            life: Life::Awake,
-            items: [
-                (ItemKind::ChainMail, 1),
-                (ItemKind::Greatsword, 1),
-                (ItemKind::Flail, 1),
-                (ItemKind::Javelin, 8),
-                (ItemKind::DungeoneersPack, 1),
-                (ItemKind::Gold, 4),
-            ]
-            .map(|(kind, count)| Item { kind, count })
-            .into(),
-            story_items: vec![],
-            worn: starting_gear(),
-        }
+        Self::create(name, Species::Human, Class::Fighter)
     }
 
     pub fn proficiency(&self) -> i32 {

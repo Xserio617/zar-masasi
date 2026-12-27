@@ -8,7 +8,7 @@ use std::{
 use async_trait::async_trait;
 use serde::Serialize;
 use zar_ai::{AiError, Anthropic, Model, OpenAiCompat, Probe, Reply, Request, Usage, probe};
-use zar_rules::{About, Character, Dice, Gender, Names};
+use zar_rules::{About, Character, Class, Dice, Gender, Names, Species};
 use zar_session::{
     GameEvent, GameState, JournalEdit, LiveEvent, PastTurn, PlayerView, check_input, run_turn,
 };
@@ -182,7 +182,14 @@ impl Service {
         Ok(lock(&self.store).list()?)
     }
 
-    pub fn create(&self, title: &str, premise: &str, character: &str, about: About) -> Result<i64, AppError> {
+    pub fn create(
+        &self,
+        title: &str,
+        premise: &str,
+        character: &str,
+        (species, class): (Species, Class),
+        about: About,
+    ) -> Result<i64, AppError> {
         let mut store = lock(&self.store);
         let settings = store.settings()?.ok_or(AppError::new("missing_setup"))?;
         let (title, name) = (filled(title)?, filled(character)?);
@@ -191,7 +198,7 @@ impl Service {
             text => Ok(text.to_owned()),
         };
         let about = About { personality: short(about.personality)?, past: short(about.past)?, ..about };
-        let character = Character { about, ..Character::starter(name) };
+        let character = Character { about, ..Character::create(name, species, class) };
         let state = GameState::new(settings.lang, premise.trim(), character);
         Ok(store.create(title, &state)?)
     }

@@ -21,6 +21,21 @@ const PLACES: Record<string, Slot> = {
   flail: 'main_hand',
   javelin: 'main_hand',
   dungeoneers_pack: 'back',
+  leather_armor: 'body',
+  chain_shirt: 'body',
+  robe: 'body',
+  shield: 'off_hand',
+  shortsword: 'main_hand',
+  dagger: 'main_hand',
+  shortbow: 'main_hand',
+  quarterstaff: 'main_hand',
+  mace: 'main_hand',
+  thieves_tools: 'belt',
+  holy_symbol: 'neck',
+  spellbook: 'belt',
+  burglars_pack: 'back',
+  scholars_pack: 'back',
+  priests_pack: 'back',
   thing_mask: 'head',
   thing_amulet: 'neck',
   thing_cloth: 'back',
@@ -38,6 +53,9 @@ const PLACES: Record<string, Slot> = {
 }
 export const slotOf = (icon: string): Slot | undefined => PLACES[icon]
 
+/** What takes both hands, so nothing fits in the other one. */
+export const TWO_HANDED = ['greatsword', 'shortbow']
+
 /** The drawing of something, by its name on record. */
 export function iconOf(item: string, things: { name: string; icon: string }[]) {
   const own = things.find((s) => s.name === item)
@@ -45,14 +63,28 @@ export function iconOf(item: string, things: { name: string; icon: string }[]) {
 }
 
 /** The layers of `hero.png` in the order they lie in the picture, which is also back to front. */
-const LAYERS = ['cloak', 'pack', 'body', 'mail', 'straps', 'clasp', 'amulet', 'belt', 'mask', 'greatsword', 'flail',
-  'javelin', 'blade', 'shield', 'torch', 'ring'] as const
+const LAYERS = ['cloak', 'pack', 'body', 'robe', 'leather', 'shirt', 'mail', 'straps', 'clasp', 'amulet', 'symbol', 'belt',
+  'mask', 'greatsword', 'flail', 'javelin', 'shortsword', 'shortbow', 'staff', 'mace', 'blade', 'shield', 'steel',
+  'torch', 'ring'] as const
 type Layer = (typeof LAYERS)[number]
 export const LAYER_COUNT = LAYERS.length
 
 const SHOWS: Record<string, Layer[]> = {
   thing_cloth: ['cloak', 'clasp'],
   dungeoneers_pack: ['pack', 'straps'],
+  burglars_pack: ['pack', 'straps'],
+  scholars_pack: ['pack', 'straps'],
+  priests_pack: ['pack', 'straps'],
+  leather_armor: ['leather'],
+  chain_shirt: ['shirt'],
+  robe: ['robe'],
+  shield: ['steel'],
+  shortsword: ['shortsword'],
+  dagger: ['blade'],
+  shortbow: ['shortbow'],
+  quarterstaff: ['staff'],
+  mace: ['mace'],
+  holy_symbol: ['symbol'],
   chain_mail: ['mail'],
   thing_amulet: ['amulet'],
   thing_mask: ['mask'],

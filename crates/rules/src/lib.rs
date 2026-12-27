@@ -2,6 +2,7 @@
 
 mod character;
 mod check;
+mod creation;
 mod dice;
 mod gear;
 mod growth;
@@ -12,6 +13,7 @@ pub use character::{
     Abilities, Ability, About, Character, Gender, Item, ItemIcon, ItemKind, Life, Skill, StoryItem,
 };
 pub use check::{CheckRequest, CheckResult, RollMode, ability_check};
+pub use creation::{Class, Species};
 pub use dice::Dice;
 pub use gear::{Slot, Worn, put_on, take_off};
 pub use growth::{Progress, gain, progress};

@@ -1,5 +1,5 @@
 use tauri::{State, ipc::Channel};
-use zar_rules::{About, Gender};
+use zar_rules::{About, Character, Class, Gender, Species};
 use zar_session::{JournalEdit, PlayerView};
 use zar_storage::{AdventureInfo, Settings};
 
@@ -48,9 +48,17 @@ pub fn create_adventure(
     title: String,
     premise: String,
     character_name: String,
+    species: Species,
+    class: Class,
     about: About,
 ) -> Result<i64, AppError> {
-    app.service()?.create(&title, &premise, &character_name, about)
+    app.service()?.create(&title, &premise, &character_name, (species, class), about)
+}
+
+/// What a new character would be, so that the choice can be shown.
+#[tauri::command(async)]
+pub fn new_character(species: Species, class: Class) -> Character {
+    Character::create("", species, class)
 }
 
 #[tauri::command(async)]

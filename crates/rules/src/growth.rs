@@ -9,8 +9,6 @@ const LEVELS: [u32; 20] = [
     0, 300, 900, 2700, 6500, 14000, 23000, 34000, 48000, 64000, 85000, 100_000, 120_000, 140_000, 165_000,
     195_000, 225_000, 265_000, 305_000, 355_000,
 ];
-/// The levels at which a fighter's abilities grow.
-const GROWTH: [u8; 7] = [4, 6, 8, 12, 14, 16, 19];
 
 /// How far the character is on the way to the next level.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
@@ -30,19 +28,18 @@ pub fn progress(c: &Character) -> Progress {
 }
 
 fn raise_ability(c: &mut Character) {
-    let a = &mut c.abilities;
+    let [first, second] = c.class.main_abilities();
     let odd = |score: u8| score < 20 && score % 2 == 1;
-    let score = if odd(a.str) {
-        &mut a.str
-    } else if odd(a.con) {
-        &mut a.con
-    } else if a.str < 20 {
-        &mut a.str
-    } else if a.con < 20 {
-        &mut a.con
+    let (a, b) = (*c.abilities.score_mut(first), *c.abilities.score_mut(second));
+    let grows = if odd(a) || (a < 20 && !odd(b)) {
+        first
+    } else if b < 20 {
+        second
     } else {
-        &mut a.dex
+        // Strength and Dexterity serve everybody.
+        if first == Ability::Dex { Ability::Str } else { Ability::Dex }
     };
+    let score = c.abilities.score_mut(grows);
     *score = (*score + 1).min(20);
 }
 
@@ -52,14 +49,13 @@ pub fn gain(c: &mut Character, xp: u32) -> u8 {
     let before = c.level;
     while LEVELS.get(usize::from(c.level)).is_some_and(|&needed| c.xp >= needed) {
         c.level += 1;
-        if GROWTH.contains(&c.level) {
+        if c.class.growth().contains(&c.level) {
             raise_ability(c);
             raise_ability(c);
         }
     }
     if c.level > before {
-        let con = c.modifier(Ability::Con);
-        let max = 10 + con + (i32::from(c.level) - 1) * (6 + con).max(1);
+        let max = c.hit_points();
         if c.life == Life::Awake {
             c.hp += (max - c.max_hp).max(0);
         }

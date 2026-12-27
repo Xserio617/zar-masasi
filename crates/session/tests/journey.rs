@@ -4,7 +4,7 @@ use std::sync::Mutex;
 use async_trait::async_trait;
 use serde_json::{Value, json};
 use zar_ai::*;
-use zar_rules::{Character, Dice, ItemIcon, RollMode, Slot, StoryItem, Worn, take_off};
+use zar_rules::{Character, Class, Dice, ItemIcon, RollMode, Slot, Species, StoryItem, Worn, take_off};
 use zar_session::*;
 
 type Call = (&'static str, Value);
@@ -294,4 +294,16 @@ async fn whoever_takes_part_stands_on_the_map() {
     assert_eq!(names(&play(&s, 3, 1, vec![talks(json!([]))]).await.state), ["Mirena"]);
     let leaves = talks(json!([{"who":"Mirena","to":"away","when":"always"}]));
     assert!(names(&play(&s, 3, 1, vec![leaves]).await.state).is_empty());
+}
+
+#[tokio::test]
+async fn the_dm_knows_the_birth_and_magic_of_the_character() {
+    let elf = GameState::new(Lang::Tr, "Liman", Character::create("Ada", Species::Elf, Class::Wizard));
+    let p = play(&elf, 1, 1, vec![]).await;
+    for seen in &p.seen {
+        assert!(seen.contains("Ada, Elf Wizard"));
+        assert!(seen.contains("sees in the dark") && seen.contains("Mage Hand"));
+    }
+    let p = play(&hero(), 1, 1, vec![]).await;
+    assert!(!p.seen[0].contains("Magic:"));
 }

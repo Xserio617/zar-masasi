@@ -10,10 +10,11 @@ use tempfile::TempDir;
 use tokio::sync::Notify;
 use zar_ai::*;
 use zar_app::{keys::*, service::*};
-use zar_rules::{About, Gender};
+use zar_rules::{About, Class, Gender, Species};
 use zar_session::{GameEvent, JournalEdit, Lang};
 use zar_storage::{ProviderKind, Settings, Store};
 
+const FIGHTER: (Species, Class) = (Species::Human, Class::Fighter);
 const KEY: &str = "sk-TESTSECRET-0123456789";
 
 #[derive(Clone, Default)]
@@ -130,7 +131,7 @@ fn key_stays_in_the_vault() {
     let setup = f.service.setup().unwrap();
     assert!(setup.has_key);
     assert!(!serde_json::to_string(&setup).unwrap().contains("TESTSECRET"));
-    f.service.create("Sis", "Liman", "Ada", About::default()).unwrap();
+    f.service.create("Sis", "Liman", "Ada", FIGHTER, About::default()).unwrap();
     let mut files = 0;
     for file in fs::read_dir(f.dir.path()).unwrap() {
         let bytes = fs::read(file.unwrap().path()).unwrap_or_default();
@@ -172,12 +173,12 @@ fn setup_problems_have_codes() {
 #[test]
 fn new_adventure_uses_the_saved_language() {
     let f = fixture();
-    assert_eq!(code(f.service.create("A", "", "Ada", About::default())), "missing_setup");
+    assert_eq!(code(f.service.create("A", "", "Ada", FIGHTER, About::default())), "missing_setup");
     f.service.save_setup(anthropic(), None).unwrap();
     for (title, name) in [(" ", "Ada"), ("A", " ")] {
-        assert_eq!(code(f.service.create(title, "", name, About::default())), "empty_input");
+        assert_eq!(code(f.service.create(title, "", name, FIGHTER, About::default())), "empty_input");
     }
-    let id = f.service.create(" Sis ", "", " Ada ", About::default()).unwrap();
+    let id = f.service.create(" Sis ", "", " Ada ", FIGHTER, About::default()).unwrap();
     assert_eq!(f.service.list().unwrap()[0].title, "Sis");
     assert_eq!(f.service.open(id).unwrap().view.character.name, "Ada");
 }
@@ -185,7 +186,7 @@ fn new_adventure_uses_the_saved_language() {
 fn started() -> (Fixture, i64) {
     let f = fixture();
     f.service.save_setup(anthropic(), None).unwrap();
-    let id = f.service.create("Sis", "Liman", "Ada", About::default()).unwrap();
+    let id = f.service.create("Sis", "Liman", "Ada", FIGHTER, About::default()).unwrap();
     (f, id)
 }
 
@@ -327,11 +328,11 @@ fn the_character_is_who_the_player_describes() {
     let (f, _) = started();
     let about =
         About { gender: Gender::Woman, age: Some(34), personality: " Alaycı ".into(), past: "".into() };
-    let id = f.service.create("Sis", "", "Ada", about).unwrap();
+    let id = f.service.create("Sis", "", "Ada", FIGHTER, about).unwrap();
     let got = f.service.open(id).unwrap().view.character.about;
     assert_eq!((got.gender, got.age, got.personality.as_str()), (Gender::Woman, Some(34), "Alaycı"));
     let long = About { past: "a".repeat(4001), ..About::default() };
-    assert_eq!(code(f.service.create("Sis", "", "Ada", long)), "input_too_long");
+    assert_eq!(code(f.service.create("Sis", "", "Ada", FIGHTER, long)), "input_too_long");
 }
 
 /// The provider charges for a turn that fails halfway as well.
@@ -367,4 +368,13 @@ fn names_for_the_character_come_from_the_program() {
         let name = random_name(gender);
         assert!(name.len() > 3 && name.is_ascii(), "{name}");
     }
+}
+
+#[test]
+fn a_new_character_is_what_the_player_chose() {
+    let f = fixture();
+    f.service.save_setup(anthropic(), None).unwrap();
+    let id = f.service.create("Sis", "", "Ada", (Species::Dwarf, Class::Cleric), About::default()).unwrap();
+    let c = f.service.open(id).unwrap().view.character;
+    assert_eq!((c.species, c.class, c.max_hp, c.ac), (Species::Dwarf, Class::Cleric, 10, 15));
 }

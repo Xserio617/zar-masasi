@@ -47,11 +47,13 @@ export interface Worn {
   /** The name on record. */
   item: string
 }
+export type Species = 'Human' | 'Elf' | 'Dwarf' | 'Halfling'
+export type Class = 'Fighter' | 'Rogue' | 'Wizard' | 'Cleric'
 export interface Character {
   name: string
   about: About
-  species: string
-  class: string
+  species: Species
+  class: Class
   level: number
   xp: number
   abilities: Record<Ability, number>
@@ -176,8 +178,18 @@ export const saveSetup = (settings: Settings, key: string | null) => call<null>(
 export const testConnection = (settings: Settings, key: string | null) =>
   call<'ready' | 'no_tool_support'>('test_connection', { settings, key })
 export const listAdventures = () => call<AdventureInfo[]>('list_adventures')
-export const createAdventure = (title: string, premise: string, characterName: string, about: About) =>
-  call<number>('create_adventure', { title, premise, characterName, about })
+export interface NewAdventure {
+  title: string
+  premise: string
+  characterName: string
+  species: Species
+  class: Class
+  about: About
+}
+export const createAdventure = (a: NewAdventure) => call<number>('create_adventure', { ...a })
+/** What a new character would be. */
+export const newCharacter = (species: Species, name: Class) =>
+  call<Character>('new_character', { species, class: name })
 export const openAdventure = (id: number) => call<OpenAdventure>('open_adventure', { id })
 export const editJournal = (id: number, edit: JournalEdit) => call<PlayerView>('edit_journal', { id, edit })
 export const wear = (id: number, item: string, on: boolean) => call<PlayerView>('wear', { id, item, on })

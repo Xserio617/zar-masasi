@@ -39,11 +39,27 @@ fn same(a: &str, b: &str) -> bool {
 impl ItemKind {
     pub fn slot(self) -> Option<Slot> {
         match self {
-            Self::ChainMail => Some(Slot::Body),
-            Self::Greatsword | Self::Flail | Self::Javelin => Some(Slot::MainHand),
-            Self::DungeoneersPack => Some(Slot::Back),
-            Self::Gold => None,
+            Self::ChainMail | Self::LeatherArmor | Self::ChainShirt | Self::Robe => Some(Slot::Body),
+            Self::Greatsword
+            | Self::Flail
+            | Self::Javelin
+            | Self::Shortsword
+            | Self::Dagger
+            | Self::Shortbow
+            | Self::Quarterstaff
+            | Self::Mace => Some(Slot::MainHand),
+            Self::Shield => Some(Slot::OffHand),
+            Self::DungeoneersPack | Self::BurglarsPack | Self::ScholarsPack | Self::PriestsPack => {
+                Some(Slot::Back)
+            }
+            Self::HolySymbol => Some(Slot::Neck),
+            Self::ThievesTools | Self::Spellbook => Some(Slot::Belt),
+            Self::Arrows | Self::Gold => None,
         }
+    }
+
+    fn two_handed(self) -> bool {
+        matches!(self, Self::Greatsword | Self::Shortbow)
     }
 }
 
@@ -87,8 +103,18 @@ impl Character {
     pub fn check_gear(&mut self) {
         let worn = std::mem::take(&mut self.worn);
         self.worn = worn.into_iter().filter(|w| self.find(&w.item).is_some()).collect();
-        let bare = 10 + self.modifier(Ability::Dex);
-        self.ac = if self.wears(ItemKind::ChainMail) { 16 } else { bare.clamp(0, 30) as u8 };
+        let dex = self.modifier(Ability::Dex);
+        let body = if self.wears(ItemKind::ChainMail) {
+            16
+        } else if self.wears(ItemKind::ChainShirt) {
+            13 + dex.min(2)
+        } else if self.wears(ItemKind::LeatherArmor) {
+            11 + dex
+        } else {
+            10 + dex
+        };
+        let shield = if self.wears(ItemKind::Shield) { 2 } else { 0 };
+        self.ac = (body + shield).clamp(0, 30) as u8;
     }
 
     /// Chain mail is loud, which costs one step on the way from advantage to
@@ -105,9 +131,8 @@ impl Character {
 pub fn put_on(c: &mut Character, item: &str) -> Result<(), RuleError> {
     let (item, slot) = c.find(item.trim()).ok_or(RuleError::NotInBag)?;
     let slot = slot.ok_or(RuleError::NotWearable)?;
-    let two_handed = ItemKind::Greatsword.name();
-    let hands = (item == two_handed && slot == Slot::MainHand)
-        || (slot == Slot::OffHand && c.wears(ItemKind::Greatsword));
+    let big = |name: &str| ItemKind::ALL.iter().any(|k| k.two_handed() && k.name() == name);
+    let hands = big(&item) || (slot == Slot::OffHand && c.worn.iter().any(|w| big(&w.item)));
     c.worn.retain(|w| w.slot != slot && !(hands && matches!(w.slot, Slot::MainHand | Slot::OffHand)));
     c.worn.push(Worn { slot, item });
     c.check_gear();

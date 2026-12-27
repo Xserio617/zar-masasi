@@ -21,7 +21,7 @@ pub(crate) fn character(c: &Character) -> String {
     let m = |a| c.modifier(a);
     let skills: Vec<String> = c.skills.iter().map(|s| format!("{s:?}")).collect();
     format!(
-        "{}, level {} {} {}. HP {}/{}, AC {}, {}. Modifiers: Str {:+}, Dex {:+}, Con {:+}, Int {:+}, Wis {:+}, Cha \
+        "{}, level {} {:?} {:?}. HP {}/{}, AC {}, {}. Modifiers: Str {:+}, Dex {:+}, Con {:+}, Int {:+}, Wis {:+}, Cha \
          {:+}. Trained in {}.",
         c.name,
         c.level,

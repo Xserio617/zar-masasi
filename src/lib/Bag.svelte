@@ -2,7 +2,7 @@
   import Hero from './Hero.svelte'
   import Icon from './Icon.svelte'
   import type { Character, GameEvent, Lang } from './api'
-  import { SLOTS, type Slot, iconOf, slotOf } from './gear'
+  import { SLOTS, TWO_HANDED, type Slot, slotOf } from './gear'
   import { label, t } from './i18n'
 
   interface Props {
@@ -57,6 +57,8 @@
     const item = character.worn.find((w) => w.slot === slot)?.item
     return all.find((i) => i.id === item)
   }
+  /** What the other hand holds as well. */
+  const both = $derived(character.worn.find((w) => TWO_HANDED.includes(w.item))?.item)
   const worn = (thing: Thing) => character.worn.some((w) => w.item === thing.id)
   const stowed = $derived(all.filter((i) => !worn(i)))
   const fresh = $derived(new Set(events.flatMap((e) => (e.type === 'item_gained' ? [e.item] : []))))
@@ -139,8 +141,8 @@
         {@render item(thing)}
       {:else}
         <div class="cell" title={t(lang, `slot.${slot}`)}>
-          {#if slot === 'off_hand' && character.worn.some((w) => w.item === 'greatsword')}
-            <span class="both"><Icon name="greatsword" /></span>
+          {#if slot === 'off_hand' && both}
+            <span class="both"><Icon name={both} /></span>
           {:else}
             <span class="none"><Icon name={SLOTS[slot]} /></span>
           {/if}

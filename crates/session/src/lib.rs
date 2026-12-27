@@ -5,9 +5,13 @@ mod decide;
 mod map;
 mod prompt;
 mod records;
+mod specs;
 mod state;
+mod text_en;
+mod text_tr;
 mod tools;
 mod turn;
+mod words;
 
 #[cfg(test)]
 mod tests;

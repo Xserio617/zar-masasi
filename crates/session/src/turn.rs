@@ -5,6 +5,7 @@ use crate::{
     GameEvent, GameState, PastTurn, PlayerView, chapter,
     decide::{Deciding, Decision, Step},
     prompt,
+    words::say,
 };
 
 pub const MAX_INPUT_CHARS: usize = 4000;
@@ -54,22 +55,36 @@ pub enum TurnError {
 
 /// What the engine settles before the model speaks.
 fn open_turn(state: &mut GameState, dice: &mut Dice) -> (Option<String>, Option<GameEvent>) {
+    let lang = state.lang;
     let c = &mut state.character;
     match c.life {
         Life::Dying { .. } => {
             let Ok(roll) = death_save(c, dice) else { return (None, None) };
             let result = match c.life {
-                Life::Awake => "They wake with 1 HP and can act.",
-                Life::Stable => "They are stable but still unconscious.",
-                Life::Dead => "They die. Narrate their end; the story finishes here.",
-                Life::Dying { .. } => "They are still dying and cannot act.",
+                Life::Awake => lang
+                    .pick("1 canla uyanıyor, artık harekete geçebilir.", "They wake with 1 HP and can act."),
+                Life::Stable => {
+                    lang.pick("Artık ölmüyor ama hâlâ baygın.", "They are stable but still unconscious.")
+                }
+                Life::Dead => lang.pick(
+                    "Ölüyor. Sonunu anlat; hikâye burada bitiyor.",
+                    "They die. Narrate their end; the story finishes here.",
+                ),
+                Life::Dying { .. } => {
+                    lang.pick("Hâlâ ölüyor ve hiçbir şey yapamaz.", "They are still dying and cannot act.")
+                }
             };
-            let note = format!("The character was dying and rolled {roll} on a death save. {result}");
+            let note = say!(
+                lang,
+                "Karakter ölüyordu, ölüm kalım zarında {roll} attı. {result}",
+                "The character was dying and rolled {roll} on a death save. {result}"
+            );
             (Some(note), Some(GameEvent::DeathSave { roll }))
         }
         Life::Stable => {
             let _ = heal(c, 1);
-            (Some("Hours have passed. The character wakes up with 1 HP.".to_owned()), None)
+            let en = "Hours have passed. The character wakes up with 1 HP.";
+            (Some(lang.pick("Saatler geçti. Karakter 1 canla uyanıyor.", en).to_owned()), None)
         }
         Life::Awake | Life::Dead => (None, None),
     }
@@ -140,7 +155,10 @@ async fn decide(
             if !reply.message.text.trim().is_empty() {
                 request.items.push(Item::Assistant(reply.message));
             }
-            let text = "Text does not count in this step. Queue the effects and call resolve.";
+            let text = start.lang.pick(
+                "Bu adımda düz metin geçersizdir. Etkileri sıraya koy ve `resolve` çağır.",
+                "Text does not count in this step. Queue the effects and call resolve.",
+            );
             request.items.push(Item::User(text.to_owned()));
             continue;
         }
@@ -156,7 +174,10 @@ async fn decide(
             let call = &calls[i];
             let step = if used >= MAX_TOOL_CALLS && call.name != "resolve" {
                 warned = true;
-                Step::Refused("tool limit reached for this turn; call resolve now".to_owned())
+                let en = "tool limit reached for this turn; call resolve now";
+                Step::Refused(
+                    start.lang.pick("bu turun araç sınırı doldu; şimdi `resolve` çağır", en).to_owned(),
+                )
             } else {
                 used += 1;
                 deciding.handle(call, held)

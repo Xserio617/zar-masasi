@@ -190,7 +190,7 @@ export const tr = {
   'tile.trapdoor': 'Yer kapağı',
   'tile.chain_mail': 'Zincir zırh',
   'tile.greatsword': 'Büyük kılıç',
-  'tile.flail': 'Döven',
+  'tile.flail': 'Zincirli topuz',
   'tile.javelin': 'Cirit',
   'tile.dungeoneers_pack': 'Zindancı çantası',
   'tile.gold': 'Altın',

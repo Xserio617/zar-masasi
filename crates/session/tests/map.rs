@@ -67,7 +67,7 @@ fn house(door: &str) -> Value {
         "people": [{"name": "Reis", "x": 7, "y": 2}]})
 }
 async fn at_house(door: &str) -> GameState {
-    let start = GameState::new(Lang::Tr, "", Character::starter("Ada"));
+    let start = GameState::new(Lang::En, "", Character::starter("Ada"));
     let (s, refused) = dm(&start, vec![("draw_map", house(door))]).await;
     assert_eq!(refused, [false]);
     s
@@ -192,7 +192,7 @@ async fn no_squeezing_between_wall_corners() {
     let map = json!({"name": "X", "width": 3, "height": 3, "ground": "grass",
         "areas": [area("stone_wall", 1, 0, 1, 1), area("stone_wall", 0, 1, 1, 1), area("chest", 2, 2, 1, 1)],
         "player": {"x": 0, "y": 0}, "people": []});
-    let start = GameState::new(Lang::Tr, "", Character::starter("Ada"));
+    let start = GameState::new(Lang::En, "", Character::starter("Ada"));
     let (s, _) = dm(&start, vec![("draw_map", map)]).await;
     assert_eq!(player(&go(&s, "Ada", "chest").await), (0, 0));
 }
@@ -263,7 +263,7 @@ async fn dm_knows_the_map_and_the_bag() {
 
 #[test]
 fn saves_from_before_the_map_still_open() {
-    let s = GameState::new(Lang::Tr, "", Character::starter("Ada"));
+    let s = GameState::new(Lang::En, "", Character::starter("Ada"));
     let mut old = serde_json::to_value(&s).unwrap();
     old.as_object_mut().unwrap().remove("map");
     old["character"].as_object_mut().unwrap().remove("items");

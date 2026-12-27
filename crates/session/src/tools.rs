@@ -1,230 +1,18 @@
 use serde::{Deserialize, de::DeserializeOwned};
-use serde_json::{Value, json};
-use zar_ai::{ToolCall, ToolSpec};
-use zar_rules::{Character, Dice, Item, ItemIcon, ItemKind, Life, StoryItem, damage, heal};
+use serde_json::Value;
+use zar_ai::ToolCall;
+use zar_rules::{Character, Dice, Item, ItemIcon, ItemKind, Life, RuleError, StoryItem, damage, heal};
 
 use crate::{
-    Cell, Fact, FactKind, GameEvent, GameState, Ground, Map, Npc, Object, Person, Scene, Secret, Spot,
+    Cell, Fact, FactKind, GameEvent, GameState, Ground, Lang, Map, Npc, Object, Person, Scene, Secret, Spot,
     map::{MAX_HEIGHT, MAX_WIDTH},
     records::condition,
     state::{fold, same_name},
+    words::{self, say},
 };
 
 /// How many maps are kept besides the one on the table.
 const MAX_PLACES: usize = 40;
-
-/// Every tool the DM has. There is none that takes a roll or a hit point total.
-pub(crate) fn specs() -> Vec<ToolSpec> {
-    let text = || json!({"type": "string"});
-    let dice = || {
-        json!({
-            "reason": {"type": "string", "description": "Short cause, in the player's language"},
-            "count": {"type": "integer", "minimum": 1, "maximum": 4},
-            "sides": {"type": "integer", "enum": [4, 6, 8, 10, 12]}
-        })
-    };
-    let tool = |name: &str, description: &str, properties: Value, optional: &[&str]| {
-        let required: Vec<&String> =
-            properties.as_object().unwrap().keys().filter(|k| !optional.contains(&k.as_str())).collect();
-        ToolSpec {
-            name: name.to_owned(),
-            description: description.to_owned(),
-            input_schema: json!({"type": "object", "properties": properties, "required": required,
-                                 "additionalProperties": false}),
-        }
-    };
-    let grounds: Vec<&str> = Ground::ALL.iter().map(|g| g.name()).collect();
-    let textures: Vec<&str> = grounds.iter().copied().chain(Object::ALL.iter().map(|o| o.name())).collect();
-    let areas = |texture: Value| {
-        json!({"type": "array", "items": {
-            "type": "object",
-            "properties": {
-                "texture": texture,
-                "x": {"type": "integer"}, "y": {"type": "integer"},
-                "width": {"type": "integer"}, "height": {"type": "integer"}
-            },
-            "required": ["texture", "x", "y", "width", "height"],
-            "additionalProperties": false
-        }})
-    };
-    let kinds = ItemKind::ALL.map(ItemKind::name);
-    let icons: Vec<_> = ItemIcon::ALL.iter().map(|i| i.name()).collect();
-    let mut effects = vec![
-        tool(
-            "damage",
-            "Hurt the player character. The game rolls the dice. count times sides may not exceed 10 times the \
-             character's level.",
-            dice(),
-            &[],
-        ),
-        tool("heal", "Heal the player character. Same dice limits as damage.", dice(), &[]),
-        tool(
-            "upsert_npc",
-            "Save or update a named person. The player sees every field, so put hidden facts in record_secret.",
-            json!({"name": text(), "place": text(), "attitude": text(), "note": text(),
-                   "alive": {"type": "boolean"}}),
-            &[],
-        ),
-        tool(
-            "set_scene",
-            "Record where the character now is. The player sees it. A place on the list of places that have a map \
-             gets its map back by itself when title is that name, word for word.",
-            json!({"title": text(), "description": text(),
-                "way": {"type": "string", "description": "One or two sentences told to the player as you, never by name, in the \
-                        present tense: how they get there. They read it while the map changes"},
-                "with": {"type": "array", "items": text(), "description": "Who comes along, by name"}}),
-            &[],
-        ),
-        tool(
-            "record_secret",
-            "Save a hidden fact only you know, so that you stay consistent later.",
-            json!({"text": text()}),
-            &[],
-        ),
-        tool(
-            "reveal_secret",
-            "Mark a hidden fact as learned by the player. Its text then appears in the player's notes.",
-            json!({"id": {"type": "integer"}}),
-            &[],
-        ),
-        tool(
-            "give_item",
-            "Put an item the rules know into the character's bag, such as loot or payment.",
-            json!({"item": {"type": "string", "enum": kinds}, "count": {"type": "integer", "minimum": 1}}),
-            &[],
-        ),
-        tool(
-            "give_story_item",
-            "Put any other thing into the bag, such as a key or a letter. It has no effect on the rules. The \
-             player sees the note. icon is the drawing that fits it best; bundle fits anything.",
-            json!({"name": text(), "note": text(), "icon": {"type": "string", "enum": icons}}),
-            &[],
-        ),
-        tool(
-            "take_item",
-            "Take something out of the bag because it was used up, given away, sold or lost. Name it as the bag \
-             does.",
-            json!({"item": text(), "count": {"type": "integer", "minimum": 1}}),
-            &[],
-        ),
-        tool(
-            "remember",
-            "Record something that must still be true much later: a promise, a clue the character found, a death, a \
-             deal, a new enemy, a quest. One short sentence with names. A quest is worded as its goal in a few words, \
-             like a title: Find the lost ship. The player sees it, so hidden facts belong in record_secret.",
-            json!({"kind": {"type": "string",
-                        "enum": ["promise", "clue", "death", "deal", "enemy", "quest", "other"]},
-                   "text": text()}),
-            &[],
-        ),
-        tool(
-            "settle",
-            "Close a record that is over, such as a promise kept or a quest finished.",
-            json!({"id": {"type": "integer"}, "achieved": {"type": "boolean",
-                "description": "Whether it ended the way the character wanted. The program rewards that"}}),
-            &[],
-        ),
-        tool(
-            "draw_map",
-            &format!(
-                "Draw the place the character is in as a grid of square tiles, 5 feet each, replacing the old map. \
-                 At most {MAX_WIDTH} wide and {MAX_HEIGHT} high; x grows to the right from 0 and y grows down from \
-                 0. ground fills the whole map, then areas are painted in order as rectangles, later ones on top. \
-                 Painting a floor or wall clears what stood there; objects such as a door, table or tree are put on \
-                 the floor below them. Walls are one tile thick and need a door, put on the wall. People and the \
-                 player need a free tile that can be walked on: not a wall, water, lava, chasm or large object. The \
-                 player sees only what is in the character's line of sight."
-            ),
-            json!({
-                "name": text(),
-                "width": {"type": "integer"}, "height": {"type": "integer"},
-                "ground": {"type": "string", "enum": grounds},
-                "areas": areas(json!({"type": "string", "enum": textures})),
-                "player": {"type": "object", "properties": {"x": {"type": "integer"}, "y": {"type": "integer"}},
-                    "required": ["x", "y"], "additionalProperties": false},
-                "people": {"type": "array", "items": {"type": "object",
-                    "properties": {"name": text(), "x": {"type": "integer"}, "y": {"type": "integer"}},
-                    "required": ["name", "x", "y"], "additionalProperties": false}}
-            }),
-            &[],
-        ),
-        tool(
-            "paint_map",
-            "Change tiles of the current map, for example when a door is unlocked or a wall falls. Painting the \
-             floor again removes an object.",
-            json!({"areas": areas(json!({"type": "string", "description": "One of the textures of draw_map"}))}),
-            &[],
-        ),
-    ];
-    for t in &mut effects {
-        t.input_schema["properties"]["when"] =
-            json!({"type": "string", "enum": ["always", "success", "failure"]});
-        t.input_schema["required"].as_array_mut().unwrap().push("when".into());
-    }
-    let read = tool(
-        "read",
-        "Look something up before you rely on it or change it. query is the name of the person, or the words to \
-         look for in the past.",
-        json!({"topic": {"type": "string", "enum": ["bag", "character", "map", "person", "past"]}, "query": text()}),
-        &["query"],
-    );
-    let resolve = tool(
-        "resolve",
-        "End this step. The program rolls the check if there is one, carries out what you queued, and the narrator \
-         tells it.",
-        json!({
-            "attempt": {"type": "string", "description": "What the character tries, as you understood it"},
-            "uses_items": {"type": "boolean",
-                "description": "Whether the player's text involves anything they carry, wear, draw, hand over or pay"},
-            "items": {"type": "array", "items": text(),
-                "description": "The items used, named as in the bag. Empty when there are none"},
-            "people": {"type": "array", "items": text(),
-                "description": "Everyone on record who takes part or is spoken about. Empty when there is nobody"},
-            "present": {"type": "array", "items": text(),
-                "description": "Those of them who are with the character and act, speak or are spoken to. Never \
-                                someone who is elsewhere"},
-            "moves": {"type": "array",
-                "description": "Everyone who changes position on the map, the player's character as well, in order. \
-                                Empty when all stay where they are",
-                "items": {"type": "object",
-                    "properties": {
-                        "who": text(),
-                        "to": {"type": "string", "description": "The person they walk up to by name, or a texture \
-                               on the map such as door or campfire, or away when they leave the map"},
-                        "when": {"type": "string", "enum": ["always", "success", "failure"]}},
-                    "required": ["who", "to", "when"], "additionalProperties": false}},
-            "relies_on_past": {"type": "boolean",
-                "description": "Whether this leans on an event or a promise from before the turns you were shown"},
-            "check": {
-                "type": "object",
-                "description": "Only when the outcome is uncertain. Add the skill whenever one fits",
-                "properties": {
-                    "lead": {"type": "string", "description": "One vivid sentence told to the player as you, never by name, in the \
-                        present tense: how they set about it. They read it before the die falls, so it ends open"},
-                    "reason": {"type": "string", "description": "What is rolled for, short, in the player's language"},
-                    "ability": {"type": "string", "enum": ["str", "dex", "con", "int", "wis", "cha"]},
-                    "skill": {"type": "string", "enum": ["acrobatics", "animal_handling", "arcana", "athletics",
-                        "deception", "history", "insight", "intimidation", "investigation", "medicine", "nature",
-                        "perception", "performance", "persuasion", "religion", "sleight_of_hand", "stealth",
-                        "survival"]},
-                    "difficulty": {"type": "string", "enum": ["easy", "normal", "hard", "very_hard"], "description":
-                        "normal unless the story gives a clear reason for more, such as a master's lock or a trained \
-                         guard on the alert"},
-                    "mode": {"type": "string", "enum": ["normal", "advantage", "disadvantage"]},
-                    "success": {"type": "string", "description": "What happens if the roll succeeds"},
-                    "failure": {"type": "string", "description":
-                        "What stops them and what it costs. They do not get what they tried for"}
-                },
-                "required": ["lead", "reason", "ability", "difficulty", "mode", "success", "failure"],
-                "additionalProperties": false
-            },
-            "outcome": {"type": "string",
-                "description": "What happens whatever the dice say. Required when there is no check"}
-        }),
-        &["check", "outcome"],
-    );
-    std::iter::once(read).chain(effects).chain([resolve]).collect()
-}
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -262,14 +50,24 @@ struct PlaceInput {
     y: usize,
 }
 
-fn paint(map: &mut Map, areas: &[Area]) -> Result<(), String> {
+fn paint(map: &mut Map, areas: &[Area], lang: Lang) -> Result<(), String> {
     for a in areas {
         let ends = (a.x.checked_add(a.width), a.y.checked_add(a.height));
-        let (Some(right), Some(bottom)) = ends else { return Err("an area is too large".to_owned()) };
+        let (Some(right), Some(bottom)) = ends else {
+            return Err(lang.pick("alanlardan biri fazla büyük", "an area is too large").to_owned());
+        };
         if a.width == 0 || a.height == 0 || right > map.width || bottom > map.height {
-            return Err(format!(
+            return Err(say!(
+                lang,
+                "{}, ({}, {}) noktasında {}x{} boyutuyla {}x{} haritaya sığmıyor",
                 "{} at ({}, {}) with size {}x{} does not fit the {}x{} map",
-                a.texture, a.x, a.y, a.width, a.height, map.width, map.height
+                a.texture,
+                a.x,
+                a.y,
+                a.width,
+                a.height,
+                map.width,
+                map.height
             ));
         }
         let ground = Ground::ALL.iter().find(|g| g.name() == a.texture);
@@ -279,7 +77,14 @@ fn paint(map: &mut Map, areas: &[Area]) -> Result<(), String> {
             match (ground, object) {
                 (Some(&ground), _) => *cell = Cell { ground, object: None },
                 (None, Some(&object)) => cell.object = Some(object),
-                (None, None) => return Err(format!("there is no texture named {}", a.texture)),
+                (None, None) => {
+                    return Err(say!(
+                        lang,
+                        "{} diye bir doku yok",
+                        "there is no texture named {}",
+                        a.texture
+                    ));
+                }
             }
         }
     }
@@ -330,14 +135,18 @@ fn change_place(state: &mut GameState, title: &str, turn: u32) -> bool {
     true
 }
 
+fn no_map(lang: Lang) -> String {
+    lang.pick("henüz harita yok; `draw_map` çağır", "there is no map yet; call draw_map").to_owned()
+}
+
 /// Works on a copy so that a refused change leaves the map as it was.
 fn change_map(
     state: &mut GameState,
     change: impl FnOnce(&mut Map) -> Result<(), String>,
 ) -> Result<(), String> {
-    let mut map = state.map.clone().ok_or("there is no map yet; call draw_map")?;
+    let mut map = state.map.clone().ok_or_else(|| no_map(state.lang))?;
     change(&mut map)?;
-    map.check_places()?;
+    map.check_places(state.lang)?;
     map.look();
     state.map = Some(map);
     Ok(())
@@ -415,19 +224,26 @@ struct FactInput {
     text: String,
 }
 
-/// Accepts "dungeoneers pack" as well as "dungeoneers_pack".
+/// Accepts "dungeoneers pack" as well as "dungeoneers_pack", and the Turkish
+/// word for it.
 pub(crate) fn item_kind(name: &str) -> Option<ItemKind> {
-    let name = name.trim().replace(' ', "_");
-    ItemKind::ALL.into_iter().find(|k| same_name(k.name(), &name))
+    ItemKind::ALL.into_iter().find(|k| words::means(name, k.name()))
 }
 
-pub(crate) fn parse<T: DeserializeOwned>(input: Value) -> Result<T, String> {
-    serde_json::from_value(input).map_err(|e| e.to_string())
+/// The name on record of something the model mentions. What the story brought
+/// goes first, for it may be called like something the rules know.
+pub(crate) fn on_record(c: &Character, name: &str) -> String {
+    let story = c.story_items.iter().find(|i| same_name(&i.name, name.trim())).map(|i| i.name.clone());
+    story.or_else(|| Some(item_kind(name)?.name().to_owned())).unwrap_or_else(|| name.trim().to_owned())
 }
 
-pub(crate) fn filled(value: &str, field: &str) -> Result<String, String> {
+pub(crate) fn parse<T: DeserializeOwned>(input: Value, lang: Lang) -> Result<T, String> {
+    serde_json::from_value(input).map_err(|e| say!(lang, "çağrının alanları şemaya uymuyor: `{e}`", "{e}"))
+}
+
+pub(crate) fn filled(value: &str, field: &str, lang: Lang) -> Result<String, String> {
     match value.trim() {
-        "" => Err(format!("{field} must not be empty")),
+        "" => Err(say!(lang, "`{field}` boş olamaz", "{field} must not be empty")),
         text => Ok(text.to_owned()),
     }
 }
@@ -444,21 +260,26 @@ fn same_text(a: &str, b: &str) -> bool {
     words(a) == words(b)
 }
 
-fn health(c: &Character) -> String {
-    let condition = condition(c);
-    format!("{} is now at {}/{} HP, {condition}.", c.name, c.hp, c.max_hp)
+fn health(c: &Character, lang: Lang) -> String {
+    let (name, hp, max, condition) = (&c.name, c.hp, c.max_hp, condition(c, lang));
+    say!(lang, "{name} şimdi {hp}/{max} can, {condition}.", "{name} is now at {hp}/{max} HP, {condition}.")
 }
 
-fn roll_dice(c: &Character, input: &DiceInput, dice: &mut Dice) -> Result<Vec<u32>, String> {
+fn roll_dice(c: &Character, input: &DiceInput, dice: &mut Dice, lang: Lang) -> Result<Vec<u32>, String> {
     if !(1..=4).contains(&input.count) || ![4, 6, 8, 10, 12].contains(&input.sides) {
-        return Err("use 1 to 4 dice with 4, 6, 8, 10 or 12 sides".to_owned());
+        let en = "use 1 to 4 dice with 4, 6, 8, 10 or 12 sides";
+        return Err(lang.pick("4, 6, 8, 10 ya da 12 yüzlü 1 ile 4 arası zar kullan", en).to_owned());
     }
     let limit = 10 * u32::from(c.level);
     if input.count * input.sides > limit {
-        return Err(format!("count times sides may be at most {limit} at this level"));
+        return Err(say!(
+            lang,
+            "bu seviyede `count` çarpı `sides` en çok {limit} olabilir",
+            "count times sides may be at most {limit} at this level"
+        ));
     }
     if c.life == Life::Dead {
-        return Err("the character is dead".to_owned());
+        return Err(words::rule_error(lang, RuleError::Dead));
     }
     Ok((0..input.count).map(|_| dice.roll(input.sides)).collect())
 }
@@ -471,31 +292,43 @@ pub(crate) fn apply(
     dice: &mut Dice,
     turn: u32,
 ) -> Result<(String, Option<GameEvent>), String> {
+    let lang = state.lang;
     let input = call.input.clone()?;
+    let already = |id: u32| say!(lang, "Zaten kayıtlı, numarası {id}.", "Already on record with id {id}.");
     match call.name.as_str() {
         "damage" => {
-            let input: DiceInput = parse(input)?;
-            let rolls = roll_dice(&state.character, &input, dice)?;
+            let input: DiceInput = parse(input, lang)?;
+            let rolls = roll_dice(&state.character, &input, dice, lang)?;
             let total = rolls.iter().sum::<u32>() as i32;
-            damage(&mut state.character, total).map_err(|e| e.to_string())?;
-            let text = format!("{total} damage. {}", health(&state.character));
+            damage(&mut state.character, total).map_err(|e| words::rule_error(lang, e))?;
+            let text = say!(lang, "{total} hasar. {}", "{total} damage. {}", health(&state.character, lang));
             Ok((text, Some(GameEvent::Damage { reason: input.reason, rolls, total })))
         }
         "heal" => {
-            let input: DiceInput = parse(input)?;
-            let rolls = roll_dice(&state.character, &input, dice)?;
+            let input: DiceInput = parse(input, lang)?;
+            let rolls = roll_dice(&state.character, &input, dice, lang)?;
             let total = rolls.iter().sum::<u32>() as i32;
-            heal(&mut state.character, total).map_err(|e| e.to_string())?;
-            let text = format!("{total} healed. {}", health(&state.character));
+            heal(&mut state.character, total).map_err(|e| words::rule_error(lang, e))?;
+            let text = say!(
+                lang,
+                "{total} can geri geldi. {}",
+                "{total} healed. {}",
+                health(&state.character, lang)
+            );
             Ok((text, Some(GameEvent::Heal { reason: input.reason, rolls, total })))
         }
         "upsert_npc" => {
-            let input: NpcInput = parse(input)?;
-            let name = filled(&input.name, "name")?;
+            let input: NpcInput = parse(input, lang)?;
+            let name = filled(&input.name, "name", lang)?;
             let known = state.npcs.iter_mut().find(|n| same_name(&n.name, &name));
             let name = match &known {
                 Some(old) if !old.alive && input.alive => {
-                    return Err(format!("{} is dead and cannot come back", old.name));
+                    return Err(say!(
+                        lang,
+                        "{} öldü, geri gelemez",
+                        "{} is dead and cannot come back",
+                        old.name
+                    ));
                 }
                 Some(old) => old.name.clone(),
                 None => name,
@@ -511,11 +344,11 @@ pub(crate) fn apply(
                 Some(old) => *old = npc,
                 None => state.npcs.push(npc),
             }
-            Ok((format!("Saved {name}."), Some(GameEvent::NpcChanged { name })))
+            Ok((say!(lang, "Kaydedildi: {name}.", "Saved {name}."), Some(GameEvent::NpcChanged { name })))
         }
         "set_scene" => {
-            let SceneInput { title, description, way, with } = parse(input)?;
-            let title = filled(&title, "title")?;
+            let SceneInput { title, description, way, with } = parse(input, lang)?;
+            let title = filled(&title, "title", lang)?;
             let moved = !same_name(state.scene.title.trim(), &title);
             for name in &with {
                 let known = state.npcs.iter_mut().find(|n| n.alive && same_name(&n.name, name.trim()));
@@ -532,66 +365,88 @@ pub(crate) fn apply(
             }
             state.scene = Scene { title: title.clone(), description };
             let way = way.trim().to_owned();
-            Ok(("Scene saved.".to_owned(), moved.then_some(GameEvent::SceneChanged { title, way, back })))
+            Ok((
+                lang.pick("Sahne kaydedildi.", "Scene saved.").to_owned(),
+                moved.then_some(GameEvent::SceneChanged { title, way, back }),
+            ))
         }
         "record_secret" => {
-            let SecretInput { text } = parse(input)?;
-            let text = filled(&text, "text")?;
+            let SecretInput { text } = parse(input, lang)?;
+            let text = filled(&text, "text", lang)?;
             if let Some(s) = state.secrets.iter().find(|s| same_text(&s.text, &text)) {
-                return Ok((format!("Already on record with id {}.", s.id), None));
+                return Ok((already(s.id), None));
             }
             let id = state.secrets.iter().map(|s| s.id).max().unwrap_or(0) + 1;
             state.secrets.push(Secret { id, text, revealed: false });
-            Ok((format!("Secret saved with id {id}."), None))
+            Ok((say!(lang, "Sır kaydedildi, numarası {id}.", "Secret saved with id {id}."), None))
         }
         "reveal_secret" => {
-            let RevealInput { id } = parse(input)?;
-            let secret =
-                state.secrets.iter_mut().find(|s| s.id == id).ok_or("there is no secret with that id")?;
+            let RevealInput { id } = parse(input, lang)?;
+            let missing = lang.pick("bu numarada bir sır yok", "there is no secret with that id");
+            let secret = state.secrets.iter_mut().find(|s| s.id == id).ok_or(missing)?;
             if secret.revealed {
-                return Err("that secret is already revealed".to_owned());
+                return Err(lang
+                    .pick("bu sır zaten açığa çıktı", "that secret is already revealed")
+                    .to_owned());
             }
             secret.revealed = true;
             let event = GameEvent::SecretRevealed { text: secret.text.clone() };
-            Ok(("The player now knows this.".to_owned(), Some(event)))
+            Ok((
+                lang.pick("Oyuncu artık bunu biliyor.", "The player now knows this.").to_owned(),
+                Some(event),
+            ))
         }
         "give_item" => {
-            let ItemInput { item, count } = parse(input)?;
-            let kind = item_kind(&item).ok_or("the rules do not know that item; use give_story_item")?;
+            let ItemInput { item, count } = parse(input, lang)?;
+            let kind = item_kind(&item).ok_or(lang.pick(
+                "kurallar bu eşyayı tanımıyor; `give_story_item` kullan",
+                "the rules do not know that item; use give_story_item",
+            ))?;
             let limit = if kind == ItemKind::Gold { 50 * u32::from(state.character.level) } else { 20 };
             if !(1..=limit).contains(&count) {
-                return Err(format!("count must be 1 to {limit} for {}", kind.name()));
+                return Err(say!(
+                    lang,
+                    "{} için `count` 1 ile {limit} arasında olmalı",
+                    "count must be 1 to {limit} for {}",
+                    words::plain(lang, kind.name())
+                ));
             }
             let items = &mut state.character.items;
             match items.iter_mut().find(|i| i.kind == kind) {
                 Some(pile) => pile.count = pile.count.saturating_add(count),
                 None => items.push(Item { kind, count }),
             }
-            let item = kind.name().to_owned();
-            Ok((format!("Put {count} {item} into the bag."), Some(GameEvent::ItemGained { item, count })))
+            let word = words::plain(lang, kind.name());
+            let text = say!(lang, "Çantaya girdi: {count} {word}.", "Put {count} {word} into the bag.");
+            Ok((text, Some(GameEvent::ItemGained { item: kind.name().to_owned(), count })))
         }
         "give_story_item" => {
-            let StoryItemInput { name, note, icon } = parse(input)?;
-            let name = filled(&name, "name")?;
+            let StoryItemInput { name, note, icon } = parse(input, lang)?;
+            let name = filled(&name, "name", lang)?;
             if item_kind(&name).is_some() {
-                return Err("the rules know that item; use give_item".to_owned());
+                let en = "the rules know that item; use give_item";
+                return Err(lang.pick("kurallar bu eşyayı tanıyor; `give_item` kullan", en).to_owned());
             }
             let items = &mut state.character.story_items;
             if items.iter().any(|i| same_name(&i.name, &name)) {
-                return Err(format!("{name} is already in the bag"));
+                return Err(say!(lang, "{name} zaten çantada", "{name} is already in the bag"));
             }
             let icon = ItemIcon::ALL.into_iter().find(|i| i.name() == icon.trim()).unwrap_or_default();
             items.push(StoryItem { name: name.clone(), note, icon });
-            Ok((format!("Put {name} into the bag."), Some(GameEvent::ItemGained { item: name, count: 1 })))
+            let text = say!(lang, "Çantaya girdi: {name}.", "Put {name} into the bag.");
+            Ok((text, Some(GameEvent::ItemGained { item: name, count: 1 })))
         }
         "take_item" => {
-            let ItemInput { item, count } = parse(input)?;
+            let ItemInput { item, count } = parse(input, lang)?;
             let c = &mut state.character;
-            let missing = || format!("the bag does not hold {count} of {item}");
+            let missing =
+                || say!(lang, "çantada {count} tane {item} yok", "the bag does not hold {count} of {item}");
             if count == 0 {
-                return Err("count must be at least 1".to_owned());
+                return Err(lang.pick("`count` en az 1 olmalı", "count must be at least 1").to_owned());
             }
-            let item = if let Some(kind) = item_kind(&item) {
+            let item = on_record(c, &item);
+            let story = c.story_items.iter().any(|i| i.name == item);
+            let item = if let Some(kind) = item_kind(&item).filter(|_| !story) {
                 let pile = c.items.iter_mut().find(|i| i.kind == kind && i.count >= count);
                 pile.ok_or_else(missing)?.count -= count;
                 c.items.retain(|i| i.count > 0);
@@ -601,49 +456,59 @@ pub(crate) fn apply(
                 c.story_items.remove(at.ok_or_else(missing)?).name
             };
             c.check_gear();
-            Ok((format!("Took {count} {item} out of the bag."), Some(GameEvent::ItemLost { item, count })))
+            let word = words::plain(lang, &item);
+            let text = say!(lang, "Çantadan çıktı: {count} {word}.", "Took {count} {word} out of the bag.");
+            Ok((text, Some(GameEvent::ItemLost { item, count })))
         }
         "remember" => {
-            let FactInput { kind, text } = parse(input)?;
-            let text = filled(&text, "text")?;
+            let FactInput { kind, text } = parse(input, lang)?;
+            let text = filled(&text, "text", lang)?;
             if let Some(f) = state.facts.iter().find(|f| f.open && same_text(&f.text, &text)) {
-                return Ok((format!("Already on record with id {}.", f.id), None));
+                return Ok((already(f.id), None));
             }
             let id = state.facts.iter().map(|f| f.id).max().unwrap_or(0) + 1;
             state.facts.push(Fact { id, turn, kind, text, open: true });
-            Ok((format!("Recorded with id {id}."), None))
+            Ok((say!(lang, "Kaydedildi, numarası {id}.", "Recorded with id {id}."), None))
         }
         "settle" => {
-            let SettleInput { id, achieved } = parse(input)?;
+            let SettleInput { id, achieved } = parse(input, lang)?;
             let fact = state.facts.iter_mut().find(|f| f.id == id && f.open);
-            let fact = fact.ok_or("there is no open record with that id")?;
+            let missing = lang.pick("bu numarada açık bir kayıt yok", "there is no open record with that id");
+            let fact = fact.ok_or(missing)?;
             fact.open = false;
             // What begins and ends in the same breath was no task.
             let earned = achieved && fact.turn < turn;
             let event = earned.then(|| GameEvent::Settled { kind: fact.kind, text: fact.text.clone() });
-            Ok(("Settled.".to_owned(), event))
+            Ok((lang.pick("Kapandı.", "Settled.").to_owned(), event))
         }
         "draw_map" => {
-            let input: MapInput = parse(input)?;
-            let name = filled(&input.name, "name")?;
+            let input: MapInput = parse(input, lang)?;
+            let name = filled(&input.name, "name", lang)?;
             if state.map.as_ref().is_some_and(|m| m.since == turn && m.drawn != turn) {
-                let text = "This place already has its map, which stays. Use paint_map for what changed.";
+                let text = lang.pick(
+                    "Bu yerin zaten bir haritası var ve o kalıyor. Değişenler için `paint_map` kullan.",
+                    "This place already has its map, which stays. Use paint_map for what changed.",
+                );
                 return Ok((text.to_owned(), None));
             }
             if !(1..=MAX_WIDTH).contains(&input.width) || !(1..=MAX_HEIGHT).contains(&input.height) {
-                return Err(format!("the map may be at most {MAX_WIDTH} wide and {MAX_HEIGHT} high"));
+                return Err(say!(
+                    lang,
+                    "harita en çok {MAX_WIDTH} kare en, {MAX_HEIGHT} kare boy olabilir",
+                    "the map may be at most {MAX_WIDTH} wide and {MAX_HEIGHT} high"
+                ));
             }
             let mut map = Map::new(name.clone(), input.width, input.height, input.ground);
-            paint(&mut map, &input.areas)?;
+            paint(&mut map, &input.areas, lang)?;
             map.player = input.player;
             for p in input.people {
-                let person = Person { name: filled(&p.name, "name")?, at: Spot { x: p.x, y: p.y } };
+                let person = Person { name: filled(&p.name, "name", lang)?, at: Spot { x: p.x, y: p.y } };
                 // Models tend to list the player among the people as well.
                 if !same_name(&person.name, &state.character.name) {
                     map.people.push(person);
                 }
             }
-            map.check_places()?;
+            map.check_places(lang)?;
             map.look();
             if state.map.as_ref().is_some_and(|m| m.drawn != turn) {
                 put_away(state);
@@ -651,13 +516,13 @@ pub(crate) fn apply(
             map.place.clone_from(&state.scene.title);
             (map.drawn, map.since) = (turn, turn);
             state.map = Some(map);
-            Ok(("Map drawn.".to_owned(), Some(GameEvent::MapDrawn { name })))
+            Ok((lang.pick("Harita çizildi.", "Map drawn.").to_owned(), Some(GameEvent::MapDrawn { name })))
         }
         "paint_map" => {
-            let PaintInput { areas } = parse(input)?;
-            change_map(state, |map| paint(map, &areas))?;
-            Ok(("Map changed.".to_owned(), None))
+            let PaintInput { areas } = parse(input, lang)?;
+            change_map(state, |map| paint(map, &areas, lang))?;
+            Ok((lang.pick("Harita değişti.", "Map changed.").to_owned(), None))
         }
-        other => Err(format!("there is no tool named {other}")),
+        other => Err(say!(lang, "{other} diye bir araç yok", "there is no tool named {other}")),
     }
 }

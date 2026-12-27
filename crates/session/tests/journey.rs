@@ -77,7 +77,7 @@ fn draw(name: &str, ground: &str, people: Value) -> Call {
     )
 }
 fn hero() -> GameState {
-    GameState::new(Lang::Tr, "Liman", Character::starter("Ada"))
+    GameState::new(Lang::En, "Liman", Character::starter("Ada"))
 }
 fn npc(name: &str, place: &str) -> Npc {
     Npc { name: name.into(), place: place.into(), attitude: "".into(), note: "".into(), alive: true }
@@ -298,7 +298,7 @@ async fn whoever_takes_part_stands_on_the_map() {
 
 #[tokio::test]
 async fn the_dm_knows_the_birth_and_magic_of_the_character() {
-    let elf = GameState::new(Lang::Tr, "Liman", Character::create("Ada", Species::Elf, Class::Wizard));
+    let elf = GameState::new(Lang::En, "Liman", Character::create("Ada", Species::Elf, Class::Wizard));
     let p = play(&elf, 1, 1, vec![]).await;
     for seen in &p.seen {
         assert!(seen.contains("Ada, Elf Wizard"));

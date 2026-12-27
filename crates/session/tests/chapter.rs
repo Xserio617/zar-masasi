@@ -64,7 +64,7 @@ fn history(n: usize) -> Vec<PastTurn> {
     (1..=n).map(|i| PastTurn { player: format!("hamle-{i}."), narration: format!("anlatı-{i}.") }).collect()
 }
 fn state() -> GameState {
-    let mut s = GameState::new(Lang::Tr, "Liman", Character::starter("Ada"));
+    let mut s = GameState::new(Lang::En, "Liman", Character::starter("Ada"));
     let promise = "Rıza'ya yardım sözü verdi".to_owned();
     s.facts.push(Fact { id: 1, turn: 5, kind: FactKind::Promise, text: promise, open: true });
     s.secrets.push(Secret { id: 1, text: "Kaptan hain".into(), revealed: false });

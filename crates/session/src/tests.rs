@@ -3,13 +3,10 @@ use serde_json::{Value, json};
 use zar_ai::ToolCall;
 use zar_rules::{Character, Dice, ItemIcon, ItemKind, Life};
 
-use crate::{
-    Fact, FactKind, GameEvent, GameState, Lang,
-    tools::{apply, specs},
-};
+use crate::{Fact, FactKind, GameEvent, GameState, Lang, specs::all as specs, tools::apply};
 
 fn state() -> GameState {
-    GameState::new(Lang::Tr, "Sisli bir liman", Character::starter("Ada"))
+    GameState::new(Lang::En, "Sisli bir liman", Character::starter("Ada"))
 }
 fn run(s: &mut GameState, name: &str, input: Value) -> Result<(String, Option<GameEvent>), String> {
     let call = ToolCall { id: "1".into(), name: name.into(), input: Ok(input) };
@@ -126,12 +123,12 @@ fn secrets_are_silent_until_revealed() {
 
 #[test]
 fn every_tool_has_a_closed_schema() {
-    let names: Vec<_> = specs().iter().map(|t| t.name.clone()).collect();
+    let names: Vec<_> = specs(Lang::En).iter().map(|t| t.name.clone()).collect();
     let records = ["damage", "heal", "upsert_npc", "set_scene", "record_secret", "reveal_secret"];
     let things = ["give_item", "give_story_item", "take_item", "remember", "settle"];
     let map = ["draw_map", "paint_map"];
     assert_eq!(names, [&["read"][..], &records, &things, &map, &["resolve"]].concat());
-    for t in specs() {
+    for t in specs(Lang::En) {
         assert_eq!(t.input_schema["additionalProperties"], false, "{}", t.name);
         let timed = t.input_schema["required"].as_array().unwrap().contains(&json!("when"));
         assert_eq!(timed, !["read", "resolve"].contains(&t.name.as_str()), "{}", t.name);
@@ -192,7 +189,7 @@ fn story_items_get_one_of_the_drawn_icons() {
     let icons: Vec<_> = s.character.story_items.iter().map(|i| i.icon).collect();
     assert_eq!(icons, [ItemIcon::Letter, ItemIcon::Bundle, ItemIcon::Bundle]);
     assert_eq!(serde_json::to_value(&s.character.story_items[0]).unwrap()["icon"], "letter");
-    let spec = specs().into_iter().find(|t| t.name == "give_story_item").unwrap();
+    let spec = specs(Lang::En).into_iter().find(|t| t.name == "give_story_item").unwrap();
     assert_eq!(
         spec.input_schema["properties"]["icon"]["enum"].as_array().unwrap().len(),
         ItemIcon::ALL.len()

@@ -80,7 +80,7 @@ fn check(difficulty: &str) -> (&'static str, Value) {
     )
 }
 fn state() -> GameState {
-    GameState::new(Lang::Tr, "Liman", Character::starter("Ada"))
+    GameState::new(Lang::En, "Liman", Character::starter("Ada"))
 }
 fn npc(name: &str) -> Npc {
     Npc {
@@ -300,7 +300,7 @@ async fn narrator_has_no_tools_and_no_secrets() {
     let told = whole(&seen[1]);
     assert!(!told.contains("hain") && !told.contains("Depo boş"));
     assert!(seen[1].tools.is_empty() && !seen[1].think);
-    assert!(told.contains("Sis var") && told.contains("Turkish"));
+    assert!(told.contains("Sis var") && told.contains("Write in English"));
 }
 
 #[tokio::test]
@@ -706,7 +706,7 @@ async fn new_people_take_a_name_from_the_program() {
 #[tokio::test]
 async fn names_from_the_player_or_the_story_are_kept() {
     for (premise, input) in [("Dostum Kemal kayıp", "Bakıyorum"), ("", "Kardeşim Kemal'i arıyorum")] {
-        let s = GameState::new(Lang::Tr, premise, Character::starter("Ada"));
+        let s = GameState::new(Lang::En, premise, Character::starter("Ada"));
         let m = Scripted::new(vec![calls(vec![saves("Kemal"), plain()]), says("Tamam.")]);
         assert_eq!(play(&s, input, 42, &m).await.0.unwrap().state.npcs.len(), 1);
     }

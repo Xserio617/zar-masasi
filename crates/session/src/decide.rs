@@ -10,9 +10,10 @@ use zar_rules::{
 };
 
 use crate::{
-    FactKind, GameEvent, GameState, Npc, PastTurn, prompt, records,
+    FactKind, GameEvent, GameState, Ground, Lang, Npc, Object, PastTurn, prompt, records,
     state::{fold, same_name},
-    tools::{self, filled, item_kind, parse},
+    tools::{self, filled, item_kind, on_record, parse},
+    words::{self, say},
 };
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
@@ -190,11 +191,18 @@ impl<'a> Deciding<'a> {
         }
     }
 
+    fn lang(&self) -> Lang {
+        self.start.lang
+    }
+
     pub fn read_in_advance(&self) -> String {
         let people =
             self.start.npcs.iter().enumerate().filter(|(i, _)| self.read.contains(&Need::Person(*i)));
         let own = [self.show(&Need::Character), self.show(&Need::Bag)];
-        own.into_iter().chain(people.map(|(_, n)| records::person(n))).collect::<Vec<_>>().join("\n")
+        own.into_iter()
+            .chain(people.map(|(_, n)| records::person(n, self.lang())))
+            .collect::<Vec<_>>()
+            .join("\n")
     }
 
     /// The model gets to see the answers of its last reply.
@@ -203,17 +211,17 @@ impl<'a> Deciding<'a> {
     }
 
     fn show(&self, need: &Need) -> String {
-        let s = self.start;
+        let (s, lang) = (self.start, self.lang());
         match need {
-            Need::Bag => records::bag(&s.character),
-            Need::Character => records::character(&s.character),
+            Need::Bag => records::bag(&s.character, lang, true),
+            Need::Character => records::character(&s.character, lang),
             // After a change of place it is the map of the new one that counts.
             Need::Map => match &self.outcomes[0].map {
-                Some(map) => records::map(map, &s.character.name),
-                None => "There is no map yet.".to_owned(),
+                Some(map) => records::map(map, &s.character.name, lang),
+                None => lang.pick("Henüz harita yok.", "There is no map yet.").to_owned(),
             },
-            Need::Person(i) => records::person(&s.npcs[*i]),
-            Need::Nobody(name) => format!("{name} is not on record."),
+            Need::Person(i) => records::person(&s.npcs[*i], lang),
+            Need::Nobody(name) => say!(lang, "{name} kayıtlarda yok.", "{name} is not on record."),
             Need::Past => records::past(s, self.history, &self.attempt),
         }
     }
@@ -226,7 +234,9 @@ impl<'a> Deciding<'a> {
         }
         let shown: Vec<String> = missing.iter().map(|n| self.show(n)).collect();
         self.reading.extend(missing);
-        Err(format!(
+        Err(say!(
+            self.lang(),
+            "bunu henüz okumamıştın. Şöyle yazıyor:\n{}\nBunu aklında tutarak yeniden karar ver.",
             "you had not read this yet. It says:\n{}\nDecide again with it in mind.",
             shown.join("\n")
         ))
@@ -245,18 +255,18 @@ impl<'a> Deciding<'a> {
     }
 
     fn look_up(&mut self, call: &ToolCall) -> Result<String, String> {
-        let ReadInput { topic, query } = parse(call.input.clone()?)?;
+        let ReadInput { topic, query } = parse(call.input.clone()?, self.lang())?;
         let query = query.unwrap_or_default();
         let need = match topic {
             Topic::Bag => Need::Bag,
             Topic::Character => Need::Character,
             Topic::Map => Need::Map,
             Topic::Person => {
-                let name = filled(&query, "query")?;
+                let name = filled(&query, "query", self.lang())?;
                 self.person(&name).map_or(Need::Nobody(name), Need::Person)
             }
             Topic::Past => {
-                let found = records::past(self.start, self.history, &filled(&query, "query")?);
+                let found = records::past(self.start, self.history, &filled(&query, "query", self.lang())?);
                 self.reading.insert(Need::Past);
                 return Ok(found);
             }
@@ -270,8 +280,10 @@ impl<'a> Deciding<'a> {
     fn queue(&mut self, call: &ToolCall) -> Result<String, String> {
         let mut input = call.input.clone()?;
         let when = input.as_object_mut().and_then(|o| o.remove("when")).unwrap_or(Value::Null);
-        let when: When =
-            serde_json::from_value(when).map_err(|_| "when must be always, success or failure".to_owned())?;
+        let when: When = serde_json::from_value(when).map_err(|_| {
+            let tr = "`when` şunlardan biri olmalı: `always`, `success`, `failure`";
+            self.lang().pick(tr, "when must be always, success or failure").to_owned()
+        })?;
         let call = ToolCall { input: Ok(input), ..call.clone() };
         let needs = self.needs(&call);
         self.shows_bag |= needs.contains(&Need::Bag);
@@ -292,7 +304,8 @@ impl<'a> Deciding<'a> {
         }
         self.outcomes = outcomes;
         self.effects.push(Queued { when, call });
-        Ok("Queued. The program carries it out after resolve.".to_owned())
+        let en = "Queued. The program carries it out after resolve.";
+        Ok(self.lang().pick("Sıraya kondu. Program bunu `resolve` çağrısından sonra yapar.", en).to_owned())
     }
 
     /// New people are named by the program, the player or the story so far.
@@ -307,7 +320,9 @@ impl<'a> Deciding<'a> {
         {
             return Ok(());
         }
-        Err(format!(
+        Err(say!(
+            self.lang(),
+            "{name} senin uydurduğun bir isim. Onun yerine, burada ve bütün metinlerde şunlardan birini kullan: {}",
             "{name} is a name you made up. Use one of these instead, here and in every text: {}",
             given.join(", ")
         ))
@@ -354,7 +369,9 @@ impl<'a> Deciding<'a> {
             |e| {
                 self.effects.clear();
                 self.outcomes = [self.start.clone(), self.start.clone()];
-                Step::StartOver(format!(
+                Step::StartOver(say!(
+                    self.lang(),
+                    "{e}\nArtık sırada hiçbir şey yok. Hâlâ olması gereken her etkiyi yeniden gönder, sonra `resolve` çağır.",
                     "{e}\nNothing is queued any more. Send every effect that should still happen again, then resolve."
                 ))
             },
@@ -363,7 +380,7 @@ impl<'a> Deciding<'a> {
     }
 
     fn decision(&mut self, call: &ToolCall, held: bool) -> Result<Decision, String> {
-        let input: ResolveInput = parse(call.input.clone()?)?;
+        let input: ResolveInput = parse(call.input.clone()?, self.lang())?;
         let uses_items = input.uses_items || !input.items.is_empty();
         let mut needs: Vec<Need> =
             input.people.iter().filter_map(|p| self.person(p)).map(Need::Person).collect();
@@ -379,31 +396,42 @@ impl<'a> Deciding<'a> {
         // What was read before may be read again next to the decision. Models do
         // that all the time, and the records do not change during a turn.
         if held || !self.reading.is_subset(&self.read) {
-            return Err(
-                "something else in this reply was refused or read; look at those answers first".to_owned()
-            );
+            let tr = "bu yanıttaki başka bir çağrı reddedildi ya da okundu; önce o cevaplara bak";
+            let en = "something else in this reply was refused or read; look at those answers first";
+            return Err(self.lang().pick(tr, en).to_owned());
         }
         self.check(input)
     }
 
     fn check(&mut self, input: ResolveInput) -> Result<Decision, String> {
+        let lang = self.lang();
         let states = || std::iter::once(self.start).chain(&self.outcomes);
         for name in &input.people {
             let known = |s: &GameState| s.npcs.iter().any(|n| same_name(&n.name, name.trim()));
             if !same_name(name.trim(), &self.start.character.name) && !states().any(known) {
-                return Err(format!("{name} is not on record; save them with upsert_npc first"));
+                return Err(say!(
+                    lang,
+                    "{name} kayıtlarda yok; önce `upsert_npc` ile kaydet",
+                    "{name} is not on record; save them with upsert_npc first"
+                ));
             }
         }
         for name in &input.present {
             let Some(person) = self.outcomes.iter().find_map(|s| known_person(s, name)) else { continue };
             let scene = &self.outcomes[0].scene.title;
             if !states().any(|s| is_here(s, name)) {
-                return Err(format!(
+                return Err(say!(
+                    lang,
+                    "{0} buna katılamaz: kayda göre {0} şurada: \"{1}\", karakter ise şurada: \"{scene}\". Karakter \
+                     onun yanındaysa, başlığı harfi harfine o yer olan bir `set_scene` ve `draw_map` sıraya koy. O kişi \
+                     aslında buradaysa, yeri \"{scene}\" olan bir `upsert_npc` sıraya koy. İkisi de değilse onu \
+                     `present` içine yazma; o zaman ne konuşur ne bir şey yapar",
                     "{0} cannot take part: on record {0} is at \"{1}\" and the character is at \"{scene}\". If the \
                      character is with them, queue set_scene with that place as the title, word for word, and \
                      draw_map. If they are here after all, queue upsert_npc with place \"{scene}\". Otherwise leave \
                      them out of present, and they neither speak nor act",
-                    person.name, person.place
+                    person.name,
+                    person.place
                 ));
             }
         }
@@ -414,24 +442,33 @@ impl<'a> Deciding<'a> {
                     || s.character.story_items.iter().any(|i| same_name(&i.name, item.trim()))
             };
             if !states().any(held) {
-                return Err(format!(
+                return Err(say!(
+                    lang,
+                    "{item} çantada yok, o yüzden kullanılamaz. Onu yazma ve sonuçta eksik olduğunu söyle",
                     "{item} is not in the bag, so it cannot be used. Leave it out and let the outcome say it is missing"
                 ));
             }
         }
         match &input.check {
             Some(plan) => {
-                filled(&plan.success, "success")?;
-                filled(&plan.failure, "failure")?;
+                filled(&plan.success, "success", lang)?;
+                filled(&plan.failure, "failure", lang)?;
                 roll(self.start, plan, self.history.len(), &mut Dice::from_seed(0))?;
             }
             None if self.effects.iter().any(|e| e.when != When::Always) => {
-                return Err("effects wait for success or failure, but there is no check".to_owned());
+                let tr = "bazı etkiler `success` ya da `failure` bekliyor, ama yoklama yok";
+                return Err(lang
+                    .pick(tr, "effects wait for success or failure, but there is no check")
+                    .to_owned());
             }
-            None => drop(filled(&input.outcome, "outcome, when there is no check,")?),
+            None if input.outcome.trim().is_empty() => {
+                let en = "outcome, when there is no check, must not be empty";
+                return Err(lang.pick("yoklama yoksa `outcome` boş olamaz", en).to_owned());
+            }
+            None => {}
         }
         Ok(Decision {
-            attempt: filled(&input.attempt, "attempt")?,
+            attempt: filled(&input.attempt, "attempt", lang)?,
             shows_bag: self.shows_bag,
             people: input.people,
             items: input.items,
@@ -467,15 +504,21 @@ fn roll(
     played: usize,
     dice: &mut Dice,
 ) -> Result<(String, GameEvent), String> {
+    let lang = state.lang;
     let CheckPlan { lead, reason, ability, skill, difficulty, mode, .. } = plan.clone();
     let mode = state.character.roll_mode(skill, mode);
     let lead = lead.trim().to_owned();
     let request = CheckRequest { ability, skill, dc: difficulty.dc(played), mode };
-    let r = ability_check(&state.character, &request, dice).map_err(|e| e.to_string())?;
+    let r = ability_check(&state.character, &request, dice).map_err(|e| words::rule_error(lang, e))?;
     let text = if r.success {
-        format!("SUCCESS on the check. {}", plan.success)
+        say!(lang, "Yoklama BAŞARILI. {}", "SUCCESS on the check. {}", plan.success)
     } else {
-        format!("FAILURE on the check. They did not get what they tried for: {reason}. {}", plan.failure)
+        say!(
+            lang,
+            "Yoklama BAŞARISIZ. Karakter istediğini elde edemedi: {reason}. {}",
+            "FAILURE on the check. They did not get what they tried for: {reason}. {}",
+            plan.failure
+        )
     };
     Ok((text, GameEvent::Check { lead, reason, request, result: r }))
 }
@@ -483,7 +526,7 @@ fn roll(
 /// Moves somebody on the map. What cannot be is left out without a word: asking
 /// again would cost far more than a step not taken.
 fn walk(state: &mut GameState, m: &Move, on_event: &mut impl FnMut(GameEvent)) -> Option<String> {
-    let (who, to) = (m.who.trim(), m.to.trim());
+    let (who, to, lang) = (m.who.trim(), m.to.trim(), state.lang);
     let player = state.character.name.clone();
     let is_player = same_name(who, &player);
     let person = known_person(state, who);
@@ -497,7 +540,7 @@ fn walk(state: &mut GameState, m: &Move, on_event: &mut impl FnMut(GameEvent)) -
     if same_name(to, "away") {
         let before = map.people.len();
         map.people.retain(|p| !same_name(&p.name, who));
-        return (map.people.len() < before).then(|| format!("{name} leaves."));
+        return (map.people.len() < before).then(|| say!(lang, "{name} gidiyor.", "{name} leaves."));
     }
     let comes_in = !is_player && !map.people.iter().any(|p| same_name(&p.name, who));
     let path = map.approach(&name, to, &player)?;
@@ -505,13 +548,18 @@ fn walk(state: &mut GameState, m: &Move, on_event: &mut impl FnMut(GameEvent)) -
         return None;
     }
     on_event(GameEvent::Moved { name: name.clone(), path });
-    Some(format!("{name} walks up to {to}."))
+    let tile = Ground::ALL.iter().map(|g| g.name()).chain(Object::ALL.iter().map(|o| o.name()));
+    let to = tile.into_iter().find(|t| words::means(to, t)).map_or(to, |t| words::plain(lang, t));
+    Some(say!(lang, "{name} şunun yanına gidiyor: {to}.", "{name} walks up to {to}."))
 }
 
 /// What the player reads while things happen, so that it is not told again.
-fn already_read(text: &str) -> Option<String> {
+fn already_read(text: &str, lang: Lang) -> Option<String> {
     let text = Some(text).filter(|t| !t.is_empty())?;
-    Some(format!(
+    Some(say!(
+        lang,
+        "Oyuncu şunu zaten okudu, yani oraya gidiş ya da deneme anlatıldı. İlk cümlen bunun devamı olsun, aynı şeyi başka \
+         sözlerle tekrar etme: {text}",
         "The player has already read this, so the way there or the attempt is told. Your first sentence comes after it, never \
          the same again in other words: {text}"
     ))
@@ -538,6 +586,7 @@ impl Decision {
         turn: u32,
         mut happened: impl FnMut(GameEvent),
     ) -> Vec<String> {
+        let lang = state.lang;
         let mut told = vec![];
         let begun = !state.scene.title.trim().is_empty();
         let mut earned = 0;
@@ -557,13 +606,15 @@ impl Decision {
         if let Some(plan) = &self.check {
             match roll(state, plan, self.played, dice) {
                 Ok((text, event)) => {
-                    told.extend(already_read(plan.lead.trim()));
+                    told.extend(already_read(plan.lead.trim(), lang));
                     let success = matches!(&event, GameEvent::Check { result, .. } if result.success);
                     skipped = Some(if success { When::Failure } else { When::Success });
                     told.push(text);
                     on_event(event);
                 }
-                Err(e) => told.push(format!("The attempt did not happen: {e}.")),
+                Err(e) => {
+                    told.push(say!(lang, "Deneme gerçekleşmedi: {e}.", "The attempt did not happen: {e}."))
+                }
             }
         }
         for Queued { when, call } in &self.effects {
@@ -575,14 +626,23 @@ impl Decision {
                 Ok((text, event)) => {
                     match &event {
                         Some(GameEvent::SecretRevealed { text }) => {
-                            told.push(format!("The character learns: {text}"));
+                            told.push(say!(
+                                lang,
+                                "Karakter şunu öğreniyor: {text}",
+                                "The character learns: {text}"
+                            ));
                         }
                         Some(GameEvent::SceneChanged { way, back, .. }) => {
-                            told.extend(already_read(way));
-                            told.extend(back.then(|| "They have been in this place before.".to_owned()));
+                            told.extend(already_read(way, lang));
+                            let en = "They have been in this place before.";
+                            told.extend(back.then(|| lang.pick("Buraya daha önce de geldi.", en).to_owned()));
                         }
                         Some(GameEvent::Settled { text, .. }) => {
-                            told.push(format!("The character has achieved this: {text}"));
+                            told.push(say!(
+                                lang,
+                                "Karakter şunu başardı: {text}",
+                                "The character has achieved this: {text}"
+                            ));
                         }
                         Some(
                             GameEvent::Damage { .. }
@@ -594,7 +654,12 @@ impl Decision {
                     }
                     event.into_iter().for_each(&mut on_event);
                 }
-                Err(e) => told.push(format!("This did not happen after all: {} ({e}).", call.name)),
+                Err(e) => told.push(say!(
+                    lang,
+                    "Şu sonuçta gerçekleşmedi: `{}` ({e}).",
+                    "This did not happen after all: {} ({e}).",
+                    call.name
+                )),
             }
         }
         let travelled = !same_name(from.trim(), state.scene.title.trim());
@@ -615,8 +680,9 @@ impl Decision {
         self.bring_along(state, &before);
         let c = &mut state.character;
         for item in &self.items {
+            let item = &on_record(c, item);
             let held = matches!(c.slot_of(item), Some(Slot::MainHand | Slot::OffHand));
-            if held && !c.worn.iter().any(|w| same_name(&w.item, item.trim())) {
+            if held && !c.worn.iter().any(|w| same_name(&w.item, item)) {
                 let _ = put_on(c, item);
             }
         }

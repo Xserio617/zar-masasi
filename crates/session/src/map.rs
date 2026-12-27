@@ -5,7 +5,11 @@ use std::collections::VecDeque;
 
 use serde::{Deserialize, Serialize};
 
-use crate::state::{fold, same_name};
+use crate::{
+    Lang,
+    state::same_name,
+    words::{self, say},
+};
 
 pub(crate) const MAX_WIDTH: usize = 20;
 pub(crate) const MAX_HEIGHT: usize = 14;
@@ -185,20 +189,32 @@ impl Map {
     }
 
     /// Everyone must stand on their own walkable tile.
-    pub(crate) fn check_places(&self) -> Result<(), String> {
-        let all = std::iter::once(("the player", self.player))
+    pub(crate) fn check_places(&self, lang: Lang) -> Result<(), String> {
+        let all = std::iter::once((lang.pick("oyuncu", "the player"), self.player))
             .chain(self.people.iter().map(|p| (p.name.as_str(), p.at)));
         let mut taken = vec![];
         for (name, at) in all {
             let Spot { x, y } = at;
             if !self.contains(at) {
-                return Err(format!("({x}, {y}) for {name} is outside the map"));
+                return Err(say!(
+                    lang,
+                    "{name} için verilen ({x}, {y}) haritanın dışında",
+                    "({x}, {y}) for {name} is outside the map"
+                ));
             }
             if !self.cell(at).walkable() {
-                return Err(format!("{name} cannot stand at ({x}, {y}), that tile is not walkable"));
+                return Err(say!(
+                    lang,
+                    "{name} şurada duramaz: ({x}, {y}). O karede yürünmez",
+                    "{name} cannot stand at ({x}, {y}), that tile is not walkable"
+                ));
             }
             if taken.contains(&at) {
-                return Err(format!("two people cannot stand at ({x}, {y})"));
+                return Err(say!(
+                    lang,
+                    "iki kişi aynı karede duramaz: ({x}, {y})",
+                    "two people cannot stand at ({x}, {y})"
+                ));
             }
             taken.push(at);
         }
@@ -280,8 +296,9 @@ impl Map {
         if let Some(p) = self.people.iter().find(|p| same_name(&p.name, name)) {
             return vec![p.at];
         }
-        let texture = fold(name).replace(' ', "_");
-        let is = |c: Cell| c.object.map(Object::name) == Some(&texture) || c.ground.name() == texture;
+        let is = |c: Cell| {
+            c.object.is_some_and(|o| words::means(name, o.name())) || words::means(name, c.ground.name())
+        };
         self.spots().filter(|&s| is(self.cell(s))).collect()
     }
 

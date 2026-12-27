@@ -455,16 +455,17 @@ async fn death_goes_straight_to_the_narration() {
 
 #[tokio::test]
 async fn leaning_on_the_past_needs_a_look_at_it() {
+    let s = GameState { summarized: 5, ..state() };
     let past = [PastTurn { player: "Selam".into(), narration: "Rıza sandığı kuyuya attı.".into() }];
     let leans = || resolve(json!({"attempt":"Sandığı kuyudan çıkarmak","relies_on_past":true}));
     let m = Scripted::new(vec![calls(vec![leans()]), calls(vec![leans()]), says("Tamam.")]);
-    run_turn(&state(), &past, "x", 1, &m, &|_| {}).await.unwrap();
+    run_turn(&s, &past, "x", 1, &m, &|_| {}).await.unwrap();
     let r = results(&m.requests()[1]);
     assert!(r[0].is_error && r[0].content.contains("Turn 1. Player: Selam"), "{}", r[0].content);
 
     let look = ("read", json!({"topic":"past","query":"kuyu"}));
     let m = Scripted::new(vec![calls(vec![look]), calls(vec![leans()]), says("Tamam.")]);
-    run_turn(&state(), &past, "x", 1, &m, &|_| {}).await.unwrap();
+    run_turn(&s, &past, "x", 1, &m, &|_| {}).await.unwrap();
 }
 
 #[tokio::test]
@@ -777,4 +778,13 @@ async fn marks_belong_to_what_happened() {
         assert_eq!(system.contains("[...]"), place);
         assert_eq!(system.contains("**...**"), blow);
     }
+}
+
+/// While every turn is still in front of the model there is nothing to look up.
+#[tokio::test]
+async fn the_past_in_view_need_not_be_read() {
+    let past = [PastTurn { player: "Selam".into(), narration: "Rıza söz verdi.".into() }];
+    let m = Scripted::new(vec![calls(vec![resolve(json!({"relies_on_past":true}))]), says("Tamam.")]);
+    run_turn(&state(), &past, "x", 1, &m, &|_| {}).await.unwrap();
+    assert_eq!(m.requests().len(), 2);
 }

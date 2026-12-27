@@ -8,7 +8,7 @@ use zar_ai::ToolCall;
 use zar_rules::{Ability, CheckRequest, Dice, Life, Names, RollMode, Skill, ability_check};
 
 use crate::{
-    GameEvent, GameState, Npc, PastTurn, records,
+    GameEvent, GameState, Npc, PastTurn, prompt, records,
     state::{fold, same_name},
     tools::{self, filled, item_kind, parse},
 };
@@ -335,7 +335,7 @@ impl<'a> Deciding<'a> {
             needs.push(Need::Bag);
             self.shows_bag = true;
         }
-        if input.relies_on_past {
+        if input.relies_on_past && prompt::out_of_sight(self.start) > 0 {
             needs.push(Need::Past);
             self.attempt.clone_from(&input.attempt);
         }

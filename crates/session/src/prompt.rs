@@ -69,6 +69,7 @@ const NARRATE: &str = "\
 You are the narrator of a solo tabletop fantasy game. Everything is already decided. Tell the player what happened.
 
 # How you write
+- Speak to the player as \"you\", in the present tense. Their character is never named in the telling.
 - Tell only what stands under \"What happened\", in the light of the scene and the story so far. You may add sounds, \
 smells, light and gestures. Do not add people, items, places, discoveries, wounds or promises.
 - After FAILURE the character does not get what they tried for. Do not let them escape, arrive or succeed after all; \
@@ -147,8 +148,13 @@ fn transcript(turns: &[PastTurn], first: usize) -> String {
     out
 }
 
+/// How many of the first turns are no longer sent.
+pub(crate) fn out_of_sight(state: &GameState) -> usize {
+    (state.summarized as usize).saturating_sub(OVERLAP)
+}
+
 fn story(state: &GameState, history: &[PastTurn]) -> String {
-    let from = (state.summarized as usize).saturating_sub(OVERLAP).min(history.len());
+    let from = out_of_sight(state).min(history.len());
     if from == history.len() {
         return "# The story so far\nThis is the first turn.".to_owned();
     }

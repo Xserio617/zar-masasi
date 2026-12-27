@@ -9,6 +9,7 @@ use std::{
 
 use rusqlite::{Connection, OptionalExtension, params};
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
+use zar_ai::Usage;
 use zar_session::{GameEvent, GameState, Lang, TurnOutcome};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -43,6 +44,8 @@ pub struct SavedTurn {
     pub player: String,
     pub narration: String,
     pub events: Vec<GameEvent>,
+    /// Missing in turns played before tokens were counted.
+    pub usage: Option<Usage>,
 }
 
 /// A turn that was started but never finished.
@@ -143,15 +146,17 @@ impl Store {
             .optional()?
             .ok_or(StoreError::NotFound)?;
         let mut query = self.db.prepare(
-            "SELECT no, player, narration, events_json FROM turns WHERE adventure_id = ?1 ORDER BY no",
+            "SELECT no, player, narration, events_json, usage_json FROM turns WHERE adventure_id = ?1 ORDER BY no",
         )?;
         let rows = query.query_map([id], |r| {
-            Ok((r.get::<_, u32>(0)?, r.get::<_, String>(1)?, r.get::<_, String>(2)?, r.get::<_, String>(3)?))
+            let text = |i| r.get::<_, String>(i);
+            Ok((r.get::<_, u32>(0)?, text(1)?, text(2)?, text(3)?, r.get::<_, Option<String>>(4)?))
         })?;
         let mut turns = vec![];
         for row in rows {
-            let (no, player, narration, events) = row?;
-            turns.push(SavedTurn { no, player, narration, events: from_json(&events)? });
+            let (no, player, narration, events, usage) = row?;
+            let usage = usage.map(|u| from_json(&u)).transpose()?;
+            turns.push(SavedTurn { no, player, narration, events: from_json(&events)?, usage });
         }
         let pending = self
             .db
@@ -200,9 +205,9 @@ impl Store {
             return Err(StoreError::NotFound);
         }
         tx.execute(
-            "INSERT INTO turns (adventure_id, no, player, narration, events_json)
-             VALUES (?1, (SELECT coalesce(max(no), 0) + 1 FROM turns WHERE adventure_id = ?1), ?2, ?3, ?4)",
-            params![id, player, o.narration, to_json(&o.events)?],
+            "INSERT INTO turns (adventure_id, no, player, narration, events_json, usage_json)
+             VALUES (?1, (SELECT coalesce(max(no), 0) + 1 FROM turns WHERE adventure_id = ?1), ?2, ?3, ?4, ?5)",
+            params![id, player, o.narration, to_json(&o.events)?, to_json(&o.usage)?],
         )?;
         tx.execute("DELETE FROM pending_turns WHERE adventure_id = ?1", [id])?;
         tx.commit()?;

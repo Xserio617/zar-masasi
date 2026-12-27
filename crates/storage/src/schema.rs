@@ -3,7 +3,8 @@ use rusqlite::Connection;
 use crate::StoreError;
 
 /// Each entry moves the database one version up. Never edit a released entry.
-const MIGRATIONS: &[&str] = &["
+const MIGRATIONS: &[&str] = &[
+    "
 CREATE TABLE settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
 CREATE TABLE adventures (
     id INTEGER PRIMARY KEY,
@@ -25,7 +26,9 @@ CREATE TABLE pending_turns (
     seed INTEGER NOT NULL,
     player_text TEXT NOT NULL
 );
-"];
+",
+    "ALTER TABLE turns ADD COLUMN usage_json TEXT;",
+];
 
 pub(crate) fn migrate(db: &mut Connection) -> Result<(), StoreError> {
     let version: u32 = db.pragma_query_value(None, "user_version", |r| r.get(0))?;

@@ -36,6 +36,11 @@ const check = (mode: 'normal' | 'advantage', rolls: number[]): GameEvent => ({
   result: { rolls, kept: 14, modifier: 3, total: 17, dc: 12, success: true },
 })
 
+const throwDie = async () => {
+  await fireEvent.click(await screen.findByRole('button', { name: 'Zar at' }))
+  await fireEvent.click(await screen.findByRole('button', { name: 'Devam et' }))
+}
+
 test('text and rolls appear as they arrive, then the turn is kept', async () => {
   const p = pending()
   await open({ take_turn: p.take_turn })
@@ -44,6 +49,7 @@ test('text and rolls appear as they arrive, then the turn is kept', async () => 
   send(p.args(), { kind: 'game', event: check('normal', [14]) })
   send(p.args(), { kind: 'text', text: 'İki kişi ' })
   send(p.args(), { kind: 'text', text: 'fısıldaşıyor.' })
+  await throwDie()
   await waitFor(() => expect(story()).toContain('İki kişi fısıldaşıyor.'))
   expect(story()).toContain('Algı: d20 14 + 3 = 17')
   expect(story()).toContain('ZS 12')
@@ -139,33 +145,13 @@ test('bag, people and journal are under the map', async () => {
   expect(panel()).toContain('Sandık sahte')
 })
 
-const board = () => screen.getByLabelText(/Harita/)
-const at = (clientX: number, clientY: number) => {
-  const canvas = board().querySelector('canvas')!
-  canvas.getBoundingClientRect = () => ({ left: 0, top: 0, width: 300, height: 200 }) as DOMRect
-  return fireEvent.click(canvas, { clientX, clientY })
-}
-
-test('walks to a reachable tile by click or arrow key', async () => {
-  const { calls, count } = await open({ move_to: () => view() })
-  await at(150, 50)
-  expect(count('move_to')).toBe(0)
-  await at(50, 150)
-  expect(calls.at(-1)).toMatchObject({ cmd: 'move_to', args: { id: 7, x: 0, y: 1 } })
-  await waitFor(() => expect(board().getAttribute('aria-busy')).toBe('false'))
-  await fireEvent.keyDown(board(), { key: 'ArrowDown' })
-  expect(count('move_to')).toBe(2)
-  await fireEvent.keyDown(board(), { key: 'ArrowRight' })
-  expect(count('move_to')).toBe(2)
-})
-
-test('cannot walk while the DM is speaking', async () => {
-  const p = pending()
-  const { count } = await open({ take_turn: p.take_turn, move_to: () => view() })
-  await write('Dinliyorum')
-  await enter()
-  await at(50, 150)
-  expect(count('move_to')).toBe(0)
+test('the map cannot be walked by hand', async () => {
+  const { calls } = await open({})
+  const before = calls.length
+  const map = screen.getByRole('img', { name: 'Harita: Avlu' })
+  await fireEvent.click(map.querySelector('canvas') ?? map)
+  await fireEvent.keyDown(map, { key: 'ArrowDown' })
+  expect(calls).toHaveLength(before)
 })
 
 test('an adventure that cannot be opened offers the way back', async () => {
@@ -289,4 +275,69 @@ test('a turn that is still running is waited for, not offered again', async () =
   expect(count('take_turn')).toBe(0)
   await waitFor(() => expect(story()).toContain('Kapı açıldı.'), { timeout: 4000 })
   expect(story().match(/Kapıyı aç/g)).toHaveLength(1)
+})
+
+test('shows the tokens of the last turn and of the adventure', async () => {
+  await open({})
+  const tokens = screen.getByText('Son tur 12.400, toplam 46.330 token').closest('details')!
+  const rows = [...tokens.querySelectorAll('tr')].map((r) => [...r.children].map((c) => c.textContent))
+  expect(rows.slice(1)).toEqual([
+    ['Gönderilen', '12.000', '41.200'],
+    ['Bunun önbellekten geleni', '9.000', '30.000'],
+    ['Alınan', '400', '5.130'],
+  ])
+})
+
+test('turns from before the counter only show the total', async () => {
+  await open({}, saved({ turns: [turn({ usage: null })] }))
+  expect(screen.getByText('Toplam 46.330 token')).toBeTruthy()
+})
+
+test('a failed turn still counts', async () => {
+  const more = view({ usage: { input_tokens: 50000, output_tokens: 6000, cached_tokens: 0 } })
+  let opened = 0
+  await open({ take_turn: () => fail('network'), open_adventure: () => saved(opened++ ? { view: more } : {}) })
+  await write('Dinliyorum')
+  await enter()
+  await screen.findByText(/toplam 56.000 token/)
+})
+
+test('marks in the story are styled, not shown', async () => {
+  await open({}, saved({ turns: [turn({ player: '*Eğilirim.*', narration: 'Aldric susar. *Başını çevirir.*' })] }))
+  expect(screen.getByText('Başını çevirir.').className).toContain('act')
+  expect(screen.getByText('Eğilirim.').className).toContain('act')
+  expect(story()).not.toContain('*')
+})
+
+test('the die waits for the player and gives nothing away', async () => {
+  const p = pending()
+  await open({ take_turn: p.take_turn })
+  await write('Dinliyorum')
+  await enter()
+  send(p.args(), { kind: 'game', event: check('normal', [14]) })
+  send(p.args(), { kind: 'text', text: 'Fısıltılar.' })
+  p.settle().ok({ view: view(), turn: turn({ no: 2, narration: 'Fısıltılar.', events: [check('normal', [14])] }) })
+  const dialog = await screen.findByRole('dialog', { name: 'Kapıyı dinlemek' })
+  expect(dialog.textContent).toContain('Algı, ZS 12')
+  await new Promise((r) => setTimeout(r, 30))
+  expect(document.body.textContent).not.toMatch(/Fısıltılar|= 17|başarılı/)
+  await fireEvent.click(screen.getByRole('button', { name: 'Zar at' }))
+  expect(dialog.textContent).toMatch(/14 \+ 3 = 17\s*başarılı/)
+  expect(story()).not.toContain('Fısıltılar')
+  await fireEvent.click(screen.getByRole('button', { name: 'Devam et' }))
+  await waitFor(() => expect(story()).toContain('Fısıltılar'))
+  expect(screen.queryByRole('dialog')).toBeNull()
+})
+
+test('a turn that fails takes the die away', async () => {
+  const p = pending()
+  await open({ take_turn: p.take_turn })
+  await write('Dinliyorum')
+  await enter()
+  send(p.args(), { kind: 'game', event: check('normal', [14]) })
+  await screen.findByRole('dialog')
+  p.settle().fail('network')
+  await screen.findByRole('alert')
+  expect(screen.queryByRole('dialog')).toBeNull()
+  expect(box().value).toBe('Dinliyorum')
 })

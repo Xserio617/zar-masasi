@@ -72,6 +72,30 @@ async fn at_house(door: &str) -> GameState {
     assert_eq!(refused, [false]);
     s
 }
+/// Somebody the records place where the character is.
+fn local(s: &mut GameState, name: &str) {
+    s.scene.title = "Ev".into();
+    let npc =
+        Npc { name: name.into(), place: "Ev".into(), attitude: "".into(), note: "".into(), alive: true };
+    s.npcs.push(npc);
+}
+/// Who goes to whom or what. Gives the new state and what the interface is told.
+async fn moves(s: &GameState, list: &[(&str, &str)]) -> (GameState, Vec<GameEvent>) {
+    let list: Vec<_> = list.iter().map(|(who, to)| json!({"who": who, "to": to, "when": "always"})).collect();
+    let mut call = resolve();
+    call[0].1["moves"] = list.into();
+    let model = Dm { script: Mutex::new(vec![call]), seen: Mutex::default() };
+    let o = run_turn(s, &[], "x", 1, &model, &|_| {}).await.unwrap();
+    assert_eq!(model.seen.lock().unwrap().len(), 2, "a move never costs another request");
+    (o.state, o.events)
+}
+async fn go(s: &GameState, who: &str, to: &str) -> GameState {
+    moves(s, &[(who, to)]).await.0
+}
+fn player(s: &GameState) -> (usize, usize) {
+    let p = view(s).player;
+    (p.x, p.y)
+}
 fn view(s: &GameState) -> MapView {
     s.player_view().map.unwrap()
 }
@@ -91,50 +115,99 @@ async fn hidden_room_is_not_sent_until_seen() {
     let sent = serde_json::to_string(&s.player_view()).unwrap();
     assert!(!sent.contains("Reis") && !sent.contains("chest") && !sent.contains("parquet"));
 
-    s.walk(4, 2).unwrap();
-    assert_eq!(view(&s).player, Spot { x: 4, y: 2 });
+    s = go(&s, "Ada", "Reis").await;
     assert_eq!(cell(&s, 7, 1).unwrap().object, Some(Object::Chest));
     assert_eq!(view(&s).people[0].name, "Reis");
-
-    s.walk(0, 0).unwrap();
-    assert!(cell(&s, 7, 1).is_some(), "a seen tile stays seen");
-    assert!(view(&s).people.is_empty(), "but people out of sight are not tracked");
+    s = go(&s, "Reis", "away").await;
+    assert!(view(&s).people.is_empty());
+    assert!(cell(&s, 0, 0).is_some(), "a seen tile stays seen");
 }
 
 #[tokio::test]
-async fn walking_obeys_the_tiles() {
-    let mut s = at_house("locked_door").await;
-    for (x, y) in [(4, 0), (4, 2), (6, 2), (9, 0), (1, 2)] {
-        assert_eq!(s.walk(x, y), Err(MoveError::NoPath), "{x},{y}");
-    }
-    assert_eq!(view(&s).player, Spot { x: 1, y: 2 });
-    assert!(!view(&s).reach.contains(&Spot { x: 4, y: 2 }));
-    assert!(view(&s).reach.contains(&Spot { x: 3, y: 4 }));
+async fn walks_step_by_step_and_stops_next_to_the_target() {
+    let s = at_house("door").await;
+    let (after, events) = moves(&s, &[("ada", "REİS")]).await;
+    assert_eq!(player(&after), (6, 2));
+    let [GameEvent::Moved { name, path }] = events.as_slice() else { panic!("{events:?}") };
+    assert_eq!(
+        (name.as_str(), path[0], path[path.len() - 1]),
+        ("Ada", Spot { x: 1, y: 2 }, Spot { x: 6, y: 2 })
+    );
+    assert!(path.contains(&Spot { x: 4, y: 2 }), "through the door");
+    assert!(path.windows(2).all(|p| p[0].x.abs_diff(p[1].x) <= 1 && p[0].y.abs_diff(p[1].y) <= 1));
 
-    let (mut s, refused) = dm(&s, vec![("paint_map", json!({"areas": [area("door", 4, 2, 1, 1)]}))]).await;
-    assert_eq!(refused, [false]);
-    s.walk(4, 2).unwrap();
-    assert_eq!(s.walk(7, 2), Err(MoveError::NoPath), "Reis stands there");
-    s.walk(8, 4).unwrap();
+    let s = go(&s, "Reis", "Ada").await;
+    assert_eq!((view(&s).people[0].x, view(&s).people[0].y), (2, 2), "others come to the player as well");
+}
+
+#[tokio::test]
+async fn things_can_be_walked_up_to() {
+    let s = at_house("door").await;
+    assert_eq!(player(&go(&s, "Ada", "door").await), (3, 2));
+    let (x, y) = player(&go(&s, "Ada", "chest").await);
+    assert!(x.abs_diff(7) <= 1 && y.abs_diff(1) <= 1, "{x},{y}");
+}
+
+#[tokio::test]
+async fn impossible_moves_do_not_happen() {
+    let s = at_house("locked_door").await;
+    for (who, to) in
+        [("Ada", "Reis"), ("Ada", "ejderha"), ("Hayalet", "Ada"), ("Ada", "away"), ("Ada", "Ada")]
+    {
+        let (after, events) = moves(&s, &[(who, to)]).await;
+        assert_eq!(after.map, s.map, "{who} to {to}");
+        assert!(events.is_empty());
+    }
+    assert_eq!(player(&go(&s, "Ada", "locked_door").await), (3, 2));
+}
+
+#[tokio::test]
+async fn whoever_falls_does_not_walk_on() {
+    let mut s = at_house("door").await;
+    s.character.hp = 1;
+    let hurt = json!({"reason": "ok", "count": 1, "sides": 10, "when": "always"});
+    let mut last = resolve();
+    last[0].1["moves"] = json!([{"who": "Ada", "to": "Reis", "when": "always"}]);
+    let model =
+        Dm { script: Mutex::new(vec![vec![("damage", hurt), last.remove(0)]]), seen: Mutex::default() };
+    let o = run_turn(&s, &[], "x", 1, &model, &|_| {}).await.unwrap();
+    assert_ne!(o.state.character.life, Life::Awake);
+    assert_eq!(player(&o.state), (1, 2));
+}
+
+#[tokio::test]
+async fn someone_new_comes_in_only_when_they_are_here() {
+    let mut s = at_house("door").await;
+    local(&mut s, "Aldric");
+    s.npcs.push(Npc { name: "Uzak".into(), place: "Kale".into(), ..s.npcs[0].clone() });
+    let (after, _) = moves(&s, &[("Aldric", "Ada"), ("Uzak", "Ada")]).await;
+    let people = view(&after).people;
+    assert_eq!(people.len(), 1, "{people:?}");
+    assert_eq!(people[0].name, "Aldric");
+    assert!(people[0].x.abs_diff(1) <= 1 && people[0].y.abs_diff(2) <= 1);
 }
 
 #[tokio::test]
 async fn no_squeezing_between_wall_corners() {
-    let map = json!({"name": "X", "width": 2, "height": 2, "ground": "grass",
-        "areas": [area("stone_wall", 1, 0, 1, 1), area("stone_wall", 0, 1, 1, 1)],
+    let map = json!({"name": "X", "width": 3, "height": 3, "ground": "grass",
+        "areas": [area("stone_wall", 1, 0, 1, 1), area("stone_wall", 0, 1, 1, 1), area("chest", 2, 2, 1, 1)],
         "player": {"x": 0, "y": 0}, "people": []});
     let start = GameState::new(Lang::Tr, "", Character::starter("Ada"));
-    let (mut s, _) = dm(&start, vec![("draw_map", map)]).await;
-    assert_eq!(s.walk(1, 1), Err(MoveError::NoPath));
+    let (s, _) = dm(&start, vec![("draw_map", map)]).await;
+    assert_eq!(player(&go(&s, "Ada", "chest").await), (0, 0));
 }
 
 #[tokio::test]
-async fn walking_needs_a_map_and_an_awake_character() {
-    let mut s = GameState::new(Lang::Tr, "", Character::starter("Ada"));
-    assert_eq!(s.walk(0, 0), Err(MoveError::NoMap));
-    let mut s = at_house("door").await;
-    s.character.life = Life::Stable;
-    assert_eq!(s.walk(2, 2), Err(MoveError::CannotMove));
+async fn the_narrator_hears_who_moved() {
+    let s = at_house("door").await;
+    let mut call = resolve();
+    call[0].1["moves"] = json!([{"who": "Reis", "to": "Ada", "when": "always"},
+                                {"who": "Ada", "to": "door", "when": "success"}]);
+    let model = Dm { script: Mutex::new(vec![call]), seen: Mutex::default() };
+    let o = run_turn(&s, &[], "x", 1, &model, &|_| {}).await.unwrap();
+    assert_eq!(player(&o.state), (1, 2), "there was no check to succeed at");
+    let Item::User(text) = &model.seen.lock().unwrap()[1].items[0] else { panic!() };
+    assert!(text.contains("Reis walks up to Ada."));
 }
 
 #[tokio::test]
@@ -172,36 +245,18 @@ async fn later_changes_are_checked_too() {
         vec![
             ("paint_map", json!({"areas": [area("lava", 0, 0, 3, 3)]})),
             ("paint_map", json!({"areas": [area("bed", 7, 2, 1, 1)]})),
-            ("place_on_map", json!({"name": "Reis", "x": 4, "y": 0})),
-            ("remove_from_map", json!({"name": "Ada"})),
-            ("remove_from_map", json!({"name": "Kimse"})),
         ],
     )
     .await;
-    assert_eq!(refused, [true; 5]);
+    assert_eq!(refused, [true; 2]);
     assert_eq!(after, s);
 }
 
 #[tokio::test]
-async fn dm_moves_people_and_the_player() {
-    let s = at_house("door").await;
-    let place = |name: &str, x: i32| ("place_on_map", json!({"name": name, "x": x, "y": 3}));
-    let (s, refused) = dm(&s, vec![place("REİS", 2), place("ada", 3), place("Nermin", 0)]).await;
-    assert_eq!(refused, [false; 3]);
-    let v = view(&s);
-    assert_eq!(v.player, Spot { x: 3, y: 3 });
-    let names: Vec<_> = v.people.iter().map(|p| (p.name.as_str(), p.x)).collect();
-    assert_eq!(names, [("Reis", 2), ("Nermin", 0)]);
-    let (s, _) = dm(&s, vec![("remove_from_map", json!({"name": "reis"}))]).await;
-    assert_eq!(view(&s).people.len(), 1);
-}
-
-#[tokio::test]
 async fn dm_knows_the_map_and_the_bag() {
-    let mut s = at_house("door").await;
-    s.walk(3, 4).unwrap();
+    let s = go(&at_house("door").await, "Ada", "door").await;
     let text = reads(&s, &["map", "bag"]).await;
-    for part in ["Ada is at (3, 4)", "Reis at (7, 2)", "chest at (7, 1)", "door at (4, 2)", "greatsword"] {
+    for part in ["Ada is at (3, 2)", "Reis at (7, 2)", "chest at (7, 1)", "door at (4, 2)", "greatsword"] {
         assert!(text.contains(part), "{part}");
     }
 }

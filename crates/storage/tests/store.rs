@@ -2,6 +2,7 @@ use std::path::PathBuf;
 
 use rusqlite::Connection;
 use tempfile::TempDir;
+use zar_ai::Usage;
 use zar_rules::Character;
 use zar_session::*;
 use zar_storage::*;
@@ -20,11 +21,17 @@ impl Disk {
 fn state() -> GameState {
     GameState::new(Lang::Tr, "Liman", Character::starter("Işıl"))
 }
+const USAGE: Usage = Usage { input_tokens: 9, output_tokens: 2, cached_tokens: 5 };
 fn outcome(hp: i32) -> TurnOutcome {
     let mut state = state();
     state.character.hp = hp;
     state.secrets.push(Secret { id: 1, text: "gizli".into(), revealed: false });
-    TurnOutcome { state, narration: format!("can {hp}"), events: vec![GameEvent::DeathSave { roll: 7 }] }
+    TurnOutcome {
+        state,
+        narration: format!("can {hp}"),
+        events: vec![GameEvent::DeathSave { roll: 7 }],
+        usage: USAGE,
+    }
 }
 
 #[test]
@@ -44,7 +51,23 @@ fn survives_reopen() {
         [(1, "can 9"), (2, "can 4")]
     );
     assert_eq!((turns[1].player.as_str(), &turns[1].events), ("bak", &outcome(4).events));
+    assert_eq!(turns[1].usage, Some(USAGE));
     assert_eq!(pending, None);
+}
+
+/// Turns saved before tokens were counted stay readable.
+#[test]
+fn a_database_from_the_first_version_opens() {
+    let disk = Disk::new();
+    let mut s = disk.open();
+    let id = s.create("Sis", &state()).unwrap();
+    s.commit_turn(id, "bak", &outcome(9)).unwrap();
+    drop(s);
+    let db = Connection::open(&disk.1).unwrap();
+    db.execute_batch("ALTER TABLE turns DROP COLUMN usage_json; PRAGMA user_version = 1;").unwrap();
+    drop(db);
+    let (_, turns, _) = disk.open().load(id).unwrap();
+    assert_eq!((turns[0].narration.as_str(), turns[0].usage), ("can 9", None));
 }
 
 #[test]

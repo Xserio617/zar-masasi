@@ -33,7 +33,11 @@ test('a new adventure asks for title, character and world', async () => {
     await fireEvent.input(screen.getByLabelText(label), { target: { value } })
   await fireEvent.click(screen.getByRole('button', { name: 'Maceraya gir' }))
   await waitFor(() => expect(onopen).toHaveBeenCalledWith(9))
-  expect(calls.at(-1)!.args).toEqual({ title: 'Sis', premise: 'Liman', characterName: 'Ada' })
+  expect(calls.at(-1)!.args).toEqual({ title: 'Sis',
+    premise: 'Liman',
+    characterName: 'Ada',
+    about: { gender: 'open', age: null, personality: '', past: '' },
+  })
 })
 
 test('a storage problem is explained', async () => {
@@ -54,4 +58,21 @@ test('starts with setup, or with the list once set up', async () => {
   render(App)
   await fireEvent.click(await screen.findByRole('button', { name: /Sis/ }))
   expect(await screen.findByLabelText('Ne yapıyorsun?')).toBeTruthy()
+})
+
+test('says who the character is', async () => {
+  const { calls, onopen } = open({ list_adventures: () => [], create_adventure: () => 9 })
+  await fireEvent.click(await screen.findByRole('button', { name: 'Yeni macera' }))
+  const fields = [
+    ['Maceranın adı', 'Sis'],
+    ['Karakterinin adı', 'Ada'],
+    ['Yaşı', '34'],
+    ['Kişiliği', 'Alaycı'],
+    ['Geçmişi', 'Kardeşi kayıp'],
+  ] as const
+  for (const [label, value] of fields) await fireEvent.input(screen.getByLabelText(label), { target: { value } })
+  await fireEvent.change(screen.getByLabelText('Cinsiyeti'), { target: { value: 'woman' } })
+  await fireEvent.click(screen.getByRole('button', { name: 'Maceraya gir' }))
+  await waitFor(() => expect(onopen).toHaveBeenCalled())
+  expect(calls.at(-1)!.args.about).toEqual({ gender: 'woman', age: 34, personality: 'Alaycı', past: 'Kardeşi kayıp' })
 })

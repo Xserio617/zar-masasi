@@ -5,7 +5,7 @@ use std::collections::HashSet;
 use serde::Deserialize;
 use serde_json::Value;
 use zar_ai::ToolCall;
-use zar_rules::{Ability, CheckRequest, Dice, RollMode, Skill, ability_check};
+use zar_rules::{Ability, CheckRequest, Dice, Life, Names, RollMode, Skill, ability_check};
 
 use crate::{
     GameEvent, GameState, Npc, PastTurn, records,
@@ -51,6 +51,13 @@ struct CheckPlan {
     failure: String,
 }
 
+#[derive(Clone, Deserialize)]
+struct Move {
+    who: String,
+    to: String,
+    when: When,
+}
+
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct ResolveInput {
@@ -61,6 +68,8 @@ struct ResolveInput {
     people: Vec<String>,
     /// Those of them who are where the character is.
     present: Vec<String>,
+    #[serde(default)]
+    moves: Vec<Move>,
     relies_on_past: bool,
     #[serde(default)]
     check: Option<CheckPlan>,
@@ -88,13 +97,13 @@ struct Queued {
 
 pub(crate) struct Decision {
     pub attempt: String,
-    /// The bag was read or used, so the narrator gets it as well.
     pub shows_bag: bool,
     pub people: Vec<String>,
     present: Vec<String>,
     outcome: String,
     check: Option<CheckPlan>,
     effects: Vec<Queued>,
+    moves: Vec<Move>,
 }
 
 pub(crate) enum Step {
@@ -102,35 +111,46 @@ pub(crate) enum Step {
     Refused(String),
     /// Refused, and the queue was emptied: the decision has to be made anew.
     StartOver(String),
-    Done(Decision),
+    Done(Box<Decision>),
 }
 
 pub(crate) struct Deciding<'a> {
     start: &'a GameState,
     history: &'a [PastTurn],
+    input: &'a str,
+    names: &'a Names,
     /// How the game would look after a success and after a failure.
     outcomes: [GameState; 2],
     effects: Vec<Queued>,
     read: HashSet<Need>,
     /// Read in the current reply, so the model has not seen it yet.
     reading: HashSet<Need>,
+    /// The bag plays a part, so the narrator gets it as well.
+    shows_bag: bool,
     /// What to look for when the past was not read.
     attempt: String,
 }
 
 impl<'a> Deciding<'a> {
-    /// Reads the people the player's text names in advance.
-    pub fn new(start: &'a GameState, history: &'a [PastTurn], input: &str) -> Self {
+    /// Reads in advance what is small and often needed: the character, the bag
+    /// and the people who are here or named. A refused decision would send the
+    /// whole request again, which costs far more.
+    pub fn new(start: &'a GameState, history: &'a [PastTurn], input: &'a str, names: &'a Names) -> Self {
         let text = fold(input);
         let named = |name: &str| !name.trim().is_empty() && text.contains(&fold(name.trim()));
-        let people = start.npcs.iter().enumerate().filter(|(_, n)| named(&n.name));
+        let here = |name: &str| !start.scene.title.trim().is_empty() && is_here(start, name);
+        let people = start.npcs.iter().enumerate().filter(|(_, n)| named(&n.name) || here(&n.name));
+        let people = people.map(|(i, _)| Need::Person(i));
         Self {
             start,
             history,
+            input,
+            names,
             outcomes: [start.clone(), start.clone()],
             effects: vec![],
-            read: people.map(|(i, _)| Need::Person(i)).collect(),
+            read: people.chain([Need::Bag, Need::Character]).collect(),
             reading: HashSet::new(),
+            shows_bag: false,
             attempt: String::new(),
         }
     }
@@ -138,7 +158,8 @@ impl<'a> Deciding<'a> {
     pub fn read_in_advance(&self) -> String {
         let people =
             self.start.npcs.iter().enumerate().filter(|(i, _)| self.read.contains(&Need::Person(*i)));
-        people.map(|(_, n)| records::person(n)).collect::<Vec<_>>().join("\n")
+        let own = [self.show(&Need::Character), self.show(&Need::Bag)];
+        own.into_iter().chain(people.map(|(_, n)| records::person(n))).collect::<Vec<_>>().join("\n")
     }
 
     /// The model gets to see the answers of its last reply.
@@ -204,6 +225,7 @@ impl<'a> Deciding<'a> {
                 return Ok(found);
             }
         };
+        self.shows_bag |= need == Need::Bag;
         let text = self.show(&need);
         self.reading.insert(need);
         Ok(text)
@@ -215,7 +237,12 @@ impl<'a> Deciding<'a> {
         let when: When =
             serde_json::from_value(when).map_err(|_| "when must be always, success or failure".to_owned())?;
         let call = ToolCall { input: Ok(input), ..call.clone() };
-        self.require(self.needs(&call))?;
+        let needs = self.needs(&call);
+        self.shows_bag |= needs.contains(&Need::Bag);
+        self.require(needs)?;
+        if call.name == "upsert_npc" {
+            self.check_name(&call)?;
+        }
 
         let mut outcomes = self.outcomes.clone();
         for (at, state) in outcomes.iter_mut().enumerate() {
@@ -232,6 +259,39 @@ impl<'a> Deciding<'a> {
         Ok("Queued. The program carries it out after resolve.".to_owned())
     }
 
+    /// New people are named by the program, the player or the story so far.
+    fn check_name(&self, call: &ToolCall) -> Result<(), String> {
+        let name = call.input.as_ref().ok().and_then(|i| i["name"].as_str()).unwrap_or_default().trim();
+        let folded = fold(name);
+        let given: Vec<&str> = self.names.women.iter().chain(&self.names.men).map(String::as_str).collect();
+        let known =
+            std::iter::once(self.start).chain(&self.outcomes).any(|s| known_person(s, name).is_some());
+        let mut words = folded.split(|c: char| !c.is_alphanumeric());
+        if name.is_empty() || known || words.any(|w| given.iter().any(|g| fold(g) == w)) || self.told(&folded)
+        {
+            return Ok(());
+        }
+        Err(format!(
+            "{name} is a name you made up. Use one of these instead, here and in every text: {}",
+            given.join(", ")
+        ))
+    }
+
+    /// Whether the player or the story so far has these words.
+    fn told(&self, folded: &str) -> bool {
+        let s = self.start;
+        let on_map = s.map.iter().flat_map(|m| &m.people).map(|p| &p.name);
+        let about = &s.character.about;
+        [self.input, &s.premise, &s.scene.title, &s.scene.description, &about.personality, &about.past]
+            .into_iter()
+            .chain(self.history.iter().flat_map(|t| [t.player.as_str(), &t.narration]))
+            .chain(s.facts.iter().map(|f| f.text.as_str()))
+            .chain(s.secrets.iter().map(|x| x.text.as_str()))
+            .chain(s.chapters.iter().map(|c| c.text.as_str()))
+            .chain(on_map.map(String::as_str))
+            .any(|text| fold(text).contains(folded))
+    }
+
     fn turn(&self) -> u32 {
         self.history.len() as u32 + 1
     }
@@ -240,9 +300,7 @@ impl<'a> Deciding<'a> {
         match call.name.as_str() {
             "give_item" | "give_story_item" | "take_item" => vec![Need::Bag],
             "damage" | "heal" => vec![Need::Character],
-            "paint_map" | "place_on_map" | "remove_from_map"
-                if !self.effects.iter().any(|e| e.call.name == "draw_map") =>
-            {
+            "paint_map" if !self.effects.iter().any(|e| e.call.name == "draw_map") => {
                 vec![Need::Map]
             }
             "upsert_npc" => {
@@ -264,7 +322,7 @@ impl<'a> Deciding<'a> {
                     "{e}\nNothing is queued any more. Send every effect that should still happen again, then resolve."
                 ))
             },
-            Step::Done,
+            |d| Step::Done(Box::new(d)),
         )
     }
 
@@ -275,6 +333,7 @@ impl<'a> Deciding<'a> {
             input.people.iter().filter_map(|p| self.person(p)).map(Need::Person).collect();
         if uses_items {
             needs.push(Need::Bag);
+            self.shows_bag = true;
         }
         if input.relies_on_past {
             needs.push(Need::Past);
@@ -337,12 +396,13 @@ impl<'a> Deciding<'a> {
         }
         Ok(Decision {
             attempt: filled(&input.attempt, "attempt")?,
-            shows_bag: self.read.contains(&Need::Bag),
+            shows_bag: self.shows_bag,
             people: input.people,
             present: input.present,
             outcome: input.outcome.trim().to_owned(),
             check: input.check,
             effects: std::mem::take(&mut self.effects),
+            moves: input.moves,
         })
     }
 }
@@ -373,6 +433,34 @@ fn roll(state: &GameState, plan: &CheckPlan, dice: &mut Dice) -> Result<(String,
         format!("FAILURE on the check. They did not get what they tried for: {reason}. {}", plan.failure)
     };
     Ok((text, GameEvent::Check { reason, request, result: r }))
+}
+
+/// Moves somebody on the map. What cannot be is left out without a word: asking
+/// again would cost far more than a step not taken.
+fn walk(state: &mut GameState, m: &Move, on_event: &mut impl FnMut(GameEvent)) -> Option<String> {
+    let (who, to) = (m.who.trim(), m.to.trim());
+    let player = state.character.name.clone();
+    let is_player = same_name(who, &player);
+    let person = known_person(state, who);
+    let able = if is_player { state.character.life == Life::Awake } else { person.is_none_or(|n| n.alive) };
+    let here = is_player || on_map(state, who) || person.is_some_and(|_| is_here(state, who));
+    if !able || !here || same_name(who, to) {
+        return None;
+    }
+    let name = if is_player { player.clone() } else { person.map_or(who, |n| &n.name).to_owned() };
+    let map = state.map.as_mut()?;
+    if same_name(to, "away") {
+        let before = map.people.len();
+        map.people.retain(|p| !same_name(&p.name, who));
+        return (map.people.len() < before).then(|| format!("{name} leaves."));
+    }
+    let comes_in = !is_player && !map.people.iter().any(|p| same_name(&p.name, who));
+    let path = map.approach(&name, to, &player)?;
+    if path.len() == 1 && !comes_in {
+        return None;
+    }
+    on_event(GameEvent::Moved { name: name.clone(), path });
+    Some(format!("{name} walks up to {to}."))
 }
 
 impl Decision {
@@ -423,6 +511,12 @@ impl Decision {
                     event.into_iter().for_each(&mut on_event);
                 }
                 Err(e) => told.push(format!("This did not happen after all: {} ({e}).", call.name)),
+            }
+        }
+        for m in &self.moves {
+            let without_check = skipped.is_none() && m.when != When::Always;
+            if skipped != Some(m.when) && !without_check {
+                told.extend(walk(state, m, &mut on_event));
             }
         }
         self.bring_along(state, &before);

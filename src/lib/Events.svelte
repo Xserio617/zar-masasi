@@ -8,10 +8,8 @@
     events: GameEvent[]
     /** What the bag holds now, for the pictures. */
     things: StoryItem[]
-    /** The dice are falling right now. */
-    live?: boolean
   }
-  let { lang, events, things, live = false }: Props = $props()
+  let { lang, events, things }: Props = $props()
 
   function roll({ request, result }: CheckEvent) {
     const what = request.skill ? label(lang, 'skill', request.skill) : label(lang, 'ability', request.ability)
@@ -32,7 +30,7 @@
 </script>
 
 {#snippet tray(die: number, title: string, note: string, result: 'good' | 'bad')}
-  <div class={['tray', result, { live }]}>
+  <div class={['tray', result]}>
     <svg width="62" viewBox="0 0 60 60" aria-hidden="true">
       <path class="rim" d="M30 2 54.5 16v28L30 58 5.5 44V16Z" />
       <path class="lit" d="M30 2 13 40 5.5 16ZM30 2 47 40 54.5 16Z" />
@@ -135,18 +133,5 @@
   }
   .hurt b {
     color: #f0907c;
-  }
-  @media (prefers-reduced-motion: no-preference) {
-    .live svg {
-      animation: fall 0.7s cubic-bezier(0.2, 0.7, 0.3, 1);
-    }
-  }
-  @keyframes fall {
-    from {
-      transform: translate(150px, -26px) rotate(500deg);
-    }
-    60% {
-      transform: translate(18px, 0) rotate(70deg);
-    }
   }
 </style>

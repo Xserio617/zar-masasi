@@ -8,7 +8,7 @@ fn model(s: &MockServer) -> Anthropic {
     Anthropic::new(&s.uri(), "sk-TESTSECRET", "test-model").unwrap()
 }
 fn start() -> Value {
-    json!({"type":"message_start","message":{"content":[],"usage":{"input_tokens":25,"output_tokens":1}}})
+    json!({"type":"message_start","message":{"content":[],"usage":{"input_tokens":25,"cache_creation_input_tokens":5,"cache_read_input_tokens":70,"output_tokens":1}}})
 }
 fn block(i: usize, b: Value) -> Value {
     json!({"type":"content_block_start","index":i,"content_block":b})
@@ -52,7 +52,7 @@ async fn streams_text() {
     assert_eq!(seen, ["Mer", "haba"]);
     assert_eq!(r.message.text, "Merhaba");
     assert_eq!(r.stop, Stop::End);
-    assert_eq!(r.usage, Some(Usage { input_tokens: 25, output_tokens: 15 }));
+    assert_eq!(r.usage, Some(Usage { input_tokens: 100, output_tokens: 15, cached_tokens: 70 }));
 }
 
 #[tokio::test]
@@ -66,11 +66,24 @@ async fn request_shape() {
     assert_eq!(
         got.body_json::<Value>().unwrap(),
         json!({
-            "model":"test-model", "max_tokens":16000, "stream":true, "system":"SYS",
+            "model":"test-model", "max_tokens":16000, "stream":true, "cache_control":{"type":"ephemeral"},
+            "system":[{"type":"text","text":"SYS","cache_control":{"type":"ephemeral"}}],
             "tools":[{"name":"ability_check","description":"Roll","input_schema":{"type":"object"}}],
             "messages":[{"role":"user","content":"Selam"}]
         })
     );
+}
+
+/// Writing to the cache costs extra and pays only when a request follows.
+#[tokio::test]
+async fn requests_without_tools_are_not_cached() {
+    let s = server(200, stream(vec![text(0, &["x"])], "end_turn")).await;
+    let mut r = hello();
+    r.tools.clear();
+    send(&model(&s), &r).await.0.unwrap();
+    let got = s.received_requests().await.unwrap()[0].body_json::<Value>().unwrap();
+    assert_eq!(got["system"], "SYS");
+    assert!(got.get("cache_control").is_none());
 }
 
 #[tokio::test]

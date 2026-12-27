@@ -1,5 +1,5 @@
-use zar_ai::{AiError, Item, Model, Reply, Stop, ToolResult};
-use zar_rules::{Dice, Life, death_save, heal};
+use zar_ai::{AiError, Item, Model, Reply, Stop, ToolResult, Usage};
+use zar_rules::{Dice, Life, Names, death_save, heal};
 
 use crate::{
     GameEvent, GameState, PastTurn, chapter,
@@ -24,6 +24,8 @@ pub struct TurnOutcome {
     pub state: GameState,
     pub narration: String,
     pub events: Vec<GameEvent>,
+    /// What this turn alone took.
+    pub usage: Usage,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, thiserror::Error)]
@@ -85,6 +87,20 @@ pub fn check_input<'a>(state: &GameState, input: &'a str) -> Result<&'a str, Tur
     }
 }
 
+/// Names for whoever appears in this turn. They have dice of their own, so that
+/// they do not change the rolls of the turn.
+fn new_names(state: &GameState, seed: u64) -> Names {
+    let on_map = state.map.iter().flat_map(|m| &m.people).map(|p| p.name.as_str());
+    let taken: Vec<&str> = state
+        .npcs
+        .iter()
+        .map(|n| n.name.as_str())
+        .chain(on_map)
+        .chain([state.character.name.as_str()])
+        .collect();
+    Names::draw(&mut Dice::from_seed(!seed), &taken)
+}
+
 /// Turns the ways a reply can be unusable into errors.
 pub(crate) fn usable(reply: &Reply) -> Result<(), TurnError> {
     match reply.stop {
@@ -102,11 +118,12 @@ async fn decide(
     history: &[PastTurn],
     input: &str,
     note: Option<&str>,
+    names: &Names,
     model: &dyn Model,
 ) -> Result<Decision, TurnError> {
     let start = state.clone();
-    let mut deciding = Deciding::new(&start, history, input);
-    let mut request = prompt::decide(&start, history, input, note, &deciding.read_in_advance());
+    let mut deciding = Deciding::new(&start, history, input, names);
+    let mut request = prompt::decide(&start, history, input, note, &deciding.read_in_advance(), names);
     let (mut used, mut restarts, mut warned, mut reminded) = (0, 0, false, false);
     loop {
         let reply = model.reply(&request, &|_| {}).await?;
@@ -143,7 +160,7 @@ async fn decide(
                 deciding.handle(call, held)
             };
             let (content, is_error) = match step {
-                Step::Done(decision) => return Ok(decision),
+                Step::Done(decision) => return Ok(*decision),
                 Step::Answer(text) => (text, false),
                 Step::Refused(text) => (text, true),
                 Step::StartOver(text) => {
@@ -180,6 +197,7 @@ pub async fn run_turn(
 ) -> Result<TurnOutcome, TurnError> {
     let input = check_input(state, input)?;
     let mut state = state.clone();
+    let before = std::mem::take(&mut state.usage);
     chapter::close(&mut state, history, model).await;
     let mut dice = Dice::from_seed(seed);
     let mut events = vec![];
@@ -194,12 +212,13 @@ pub async fn run_turn(
     let mut decision = None;
     let mut results = vec![];
     if state.character.life != Life::Dead {
-        let decided = decide(&mut state, history, input, note, model).await?;
+        let names = new_names(&state, seed);
+        let decided = decide(&mut state, history, input, note, &names, model).await?;
         results = decided.carry_out(&mut state, &mut dice, history.len() as u32 + 1, &mut happened);
         decision = Some(decided);
     }
 
-    let request = prompt::narrate(&state, history, input, note, decision.as_ref(), &results);
+    let request = prompt::narrate(&state, history, input, note, decision.as_ref(), &results, &events);
     let reply = model
         .reply(&request, &|text| {
             if !text.is_empty() {
@@ -213,5 +232,7 @@ pub async fn run_turn(
     if narration.is_empty() {
         return Err(TurnError::EmptyReply);
     }
-    Ok(TurnOutcome { state, narration, events })
+    let usage = state.usage;
+    state.usage += before;
+    Ok(TurnOutcome { state, narration, events, usage })
 }

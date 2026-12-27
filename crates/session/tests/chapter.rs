@@ -26,7 +26,11 @@ fn text(r: &Request) -> String {
 }
 fn says(text: &str) -> Reply {
     let message = AssistantMessage { text: text.into(), tool_calls: vec![], raw: json!([]) };
-    Reply { message, stop: Stop::End, usage: Some(Usage { input_tokens: 10, output_tokens: 1 }) }
+    Reply {
+        message,
+        stop: Stop::End,
+        usage: Some(Usage { input_tokens: 10, output_tokens: 1, cached_tokens: 0 }),
+    }
 }
 fn calls(name: &str, input: Value) -> Reply {
     let mut r = says("");

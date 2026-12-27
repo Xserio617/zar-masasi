@@ -1,7 +1,8 @@
 <script lang="ts">
-  import type { Lang, MapView, Spot } from './api'
+  import type { GameEvent, Lang, MapView, Spot } from './api'
   import { arrange } from './blocks'
   import { label, t } from './i18n'
+  import { PACE, along, still } from './motion'
   import { S, paintMap } from './paint'
   import { DEAD, PLAYER, colourOf, letterOf } from './people'
   import { loaded } from './tiles'
@@ -10,25 +11,16 @@
     lang: Lang
     map: MapView
     player: string
-    busy: boolean
-    onwalk: (to: Spot) => void
+    /** Who walked where in the turn being told, on this map. */
+    moves?: Extract<GameEvent, { type: 'moved' }>[]
   }
-  let { lang, map, player, busy, onwalk }: Props = $props()
-
-  const STEPS: Record<string, [number, number]> = {
-    ArrowUp: [0, -1],
-    ArrowDown: [0, 1],
-    ArrowLeft: [-1, 0],
-    ArrowRight: [1, 0],
-  }
+  let { lang, map, player, moves = [] }: Props = $props()
 
   let canvas = $state<HTMLCanvasElement>()
   let sheet = $state.raw<HTMLImageElement>()
   let under = $state<Spot>()
   loaded.then((image) => (sheet = image))
 
-  const reachable = (s: Spot) => map.reach.some((r) => r.x === s.x && r.y === s.y)
-  const canWalk = $derived(!busy && !!under && reachable(under))
   const caption = $derived.by(() => {
     if (!under) return map.name
     const { x, y } = under
@@ -39,22 +31,57 @@
     return cell ? label(lang, 'tile', cell.object ?? cell.ground) : map.name
   })
 
+  /** Where tokens are while the story moves them, by name. */
+  let walked = $state.raw<Record<string, Spot>>({})
+  let begun = 0
+  let queue: Promise<void> = Promise.resolve()
+  let round = 0
+
+  function step(name: string, path: Spot[], mine: number) {
+    return new Promise<void>((done) => {
+      const start = performance.now()
+      const frame = (now: number) => {
+        if (mine !== round) return done()
+        const tiles = still ? path.length : Math.max(0, now - start) / PACE
+        walked = { ...walked, [name]: along(path, tiles) }
+        if (tiles >= path.length - 1) return done()
+        requestAnimationFrame(frame)
+      }
+      requestAnimationFrame(frame)
+    })
+  }
+  // One after the other, as they were told.
+  $effect(() => {
+    for (const { name, path } of moves.slice(begun)) {
+      const mine = round
+      queue = queue.then(() => step(name, path, mine))
+    }
+    begun = moves.length
+  })
+  // A new map from the engine already has everyone in their place.
+  $effect(() => {
+    void map
+    return () => {
+      round++
+      begun = 0
+      walked = {}
+    }
+  })
+  const seen = ({ x, y }: Spot) => !!map.cells[Math.round(y) * map.width + Math.round(x)]
+  const people = $derived([
+    ...map.people.map((p) => ({ ...p, ...walked[p.name] })),
+    ...Object.entries(walked)
+      .filter(([name]) => name !== player && !map.people.some((p) => p.name === name))
+      .map(([name, at]) => ({ name, alive: true, ...at })),
+  ].filter(seen))
+  const me = $derived(walked[player] ?? map.player)
+
   function spot(e: MouseEvent): Spot | undefined {
     const r = canvas!.getBoundingClientRect()
     const x = Math.floor(((e.clientX - r.left) / r.width) * map.width)
     const y = Math.floor(((e.clientY - r.top) / r.height) * map.height)
     return x >= 0 && y >= 0 && x < map.width && y < map.height ? { x, y } : undefined
   }
-  function walk(to: Spot | undefined) {
-    if (to && !busy && reachable(to)) onwalk(to)
-  }
-  function key(e: KeyboardEvent) {
-    const step = STEPS[e.key]
-    if (!step) return
-    e.preventDefault()
-    walk({ x: map.player.x + step[0], y: map.player.y + step[1] })
-  }
-
   /** The map without people, painted again only when the map changes. */
   const board = $derived.by(() => {
     if (!sheet) return
@@ -67,23 +94,6 @@
     return canvas
   })
 
-  function corners(c: CanvasRenderingContext2D, { x, y }: Spot, colour: string) {
-    const [l, r, k] = [5, S - 5, 15]
-    c.strokeStyle = colour
-    c.lineWidth = 5
-    c.beginPath()
-    for (const [px, py, dx, dy] of [
-      [l, l, k, k],
-      [r, l, -k, k],
-      [l, r, k, -k],
-      [r, r, -k, -k],
-    ]) {
-      c.moveTo(x * S + px + dx, y * S + py)
-      c.lineTo(x * S + px, y * S + py)
-      c.lineTo(x * S + px, y * S + py + dy)
-    }
-    c.stroke()
-  }
   function token(c: CanvasRenderingContext2D, at: Spot, name: string, colour: string, rim: [string, string]) {
     const [x, y] = [at.x * S + S / 2, at.y * S + S / 2]
     const disc = (r: number, fill: string, dx = 0, dy = 0) => {
@@ -111,37 +121,22 @@
     const c = canvas.getContext('2d')
     if (!c) return
     c.drawImage(board, 0, 0)
-    // The squares only matter where one can walk.
-    c.fillStyle = '#f6ecd00a'
+    // A faint grid shows distances.
     c.strokeStyle = '#120d1826'
     c.lineWidth = 2
-    for (const { x, y } of map.reach) {
-      c.strokeRect(x * S, y * S, S, S)
-      if (!busy) c.fillRect(x * S + 1, y * S + 1, S - 2, S - 2)
-    }
-    if (canWalk && under) corners(c, under, '#ffe08a')
-    for (const p of map.people) token(c, p, p.name, p.alive ? colourOf(p.name) : DEAD, ['#b98147', '#5a3420'])
-    token(c, map.player, player, PLAYER, ['#ffe08a', '#a8752c'])
+    map.cells.forEach((cell, i) => {
+      if (cell) c.strokeRect((i % map.width) * S, Math.floor(i / map.width) * S, S, S)
+    })
+    for (const p of people) token(c, p, p.name, p.alive ? colourOf(p.name) : DEAD, ['#b98147', '#5a3420'])
+    token(c, me, player, PLAYER, ['#ffe08a', '#a8752c'])
   })
 </script>
 
-<!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_noninteractive_element_interactions -->
-<div
-  class="board"
-  role="application"
-  tabindex="0"
-  aria-label={t(lang, 'map.label', { name: map.name })}
-  aria-busy={busy}
-  onkeydown={key}
->
-  <!-- The keyboard way is on the surrounding element. -->
-  <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
+<div class="board" role="img" aria-label={t(lang, 'map.label', { name: map.name })}>
   <canvas
     bind:this={canvas}
     style:aspect-ratio="{map.width} / {map.height}"
     style:--shape={map.width / map.height}
-    class={{ walk: canWalk }}
-    onclick={(e) => walk(spot(e))}
     onpointermove={(e) => (under = spot(e))}
     onpointerleave={() => (under = undefined)}
   ></canvas>
@@ -157,15 +152,9 @@
     aspect-ratio: 20 / 14;
     container-type: size;
   }
-  .board:focus-visible {
-    outline-offset: -3px;
-  }
   canvas {
     display: block;
     width: min(100cqw, 100cqh * var(--shape));
-  }
-  .walk {
-    cursor: pointer;
   }
   .caption {
     position: absolute;

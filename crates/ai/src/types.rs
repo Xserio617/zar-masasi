@@ -65,14 +65,19 @@ pub enum Stop {
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Usage {
+    /// Everything that was sent, cached or not.
     pub input_tokens: u64,
     pub output_tokens: u64,
+    /// The part of the input the provider still had, which costs far less.
+    #[serde(default)]
+    pub cached_tokens: u64,
 }
 
 impl AddAssign for Usage {
     fn add_assign(&mut self, o: Self) {
         self.input_tokens += o.input_tokens;
         self.output_tokens += o.output_tokens;
+        self.cached_tokens += o.cached_tokens;
     }
 }
 

@@ -1,0 +1,42 @@
+import { expect, test } from 'vitest'
+import type { GameEvent } from '../../src/lib/api'
+import { marks } from '../../src/lib/marks'
+
+const moved: GameEvent = { type: 'scene_changed', title: 'Kuyu' }
+const hurt: GameEvent = { type: 'damage', reason: 'ok', rolls: [3], total: 3 }
+const short = (text: string, events: GameEvent[] = [], live = false) =>
+  marks(text, events, live).map((p) => `${p.kind}:${p.text}`)
+
+test('each mark becomes its own kind of text', () => {
+  expect(short('Aldric döner. "Kaç!" der. *Kapıyı çarpar.* (Uzakta bir çan.)')).toEqual([
+    'plain:Aldric döner. ',
+    'speech:"Kaç!"',
+    'plain: der. ',
+    'act:Kapıyı çarpar.',
+    'plain: ',
+    'faint:(Uzakta bir çan.)',
+  ])
+  expect(short('“Dur” «Peki»')).toEqual(['speech:“Dur”', 'plain: ', 'speech:«Peki»'])
+})
+
+test('a new place and a blow are shown only when they happened', () => {
+  const text = '[Kuyunun dibi, gece] **Ok omzuna saplanır.**'
+  expect(short(text, [moved, hurt])).toEqual(['place:Kuyunun dibi, gece', 'plain: ', 'blow:Ok omzuna saplanır.'])
+  expect(short(text)).toEqual(['plain:Kuyunun dibi, gece Ok omzuna saplanır.'])
+})
+
+test('a failed check is a blow, a passed one is not', () => {
+  const check = (success: boolean) => ({ type: 'check', result: { success } }) as GameEvent
+  expect(short('**Ayağın kayar.**', [check(false)])).toEqual(['blow:Ayağın kayar.'])
+  expect(short('**Ayağın kayar.**', [check(true)])).toEqual(['plain:Ayağın kayar.'])
+})
+
+test('an open mark counts while the text is still arriving', () => {
+  expect(short('Durur. *Elini kal', [], true)).toEqual(['plain:Durur. ', 'act:Elini kal'])
+  expect(short('Durur. *Elini kaldırır.')).toEqual(['plain:Durur. Elini kaldırır.'])
+  expect(short('Durur. "Bekle')).toEqual(['plain:Durur. "Bekle'])
+})
+
+test('marks inside another one leave no signs behind', () => {
+  expect(short('"Dur *hemen* burada"')).toEqual(['speech:"Dur hemen burada"'])
+})

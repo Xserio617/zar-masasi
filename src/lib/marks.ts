@@ -1,0 +1,57 @@
+import type { GameEvent } from './api'
+
+/** What a stretch of the story is, told by the signs around it. */
+export type Kind = 'plain' | 'speech' | 'act' | 'faint' | 'place' | 'blow'
+export interface Part {
+  kind: Kind
+  text: string
+}
+
+const SIGNS: Record<string, Kind> = {
+  '**': 'blow',
+  '*': 'act',
+  '(': 'faint',
+  '[': 'place',
+  '"': 'speech',
+  '“': 'speech',
+  '«': 'speech',
+}
+const CLOSED = /(\*\*)([^*]+)\*\*|(\*)([^*]+)\*|(\()[^()]*\)|(\[)([^[\]]*)\]|(")[^"]*"|(“)[^”]*”|(«)[^»]*»/g
+const OPEN = /\*\*|[*(["“«]/
+
+/** Whether something went wrong, hurt or came to light. The DM is asked by the same rule. */
+const isBlow = (e: GameEvent) =>
+  e.type === 'check' ? !e.result.success : ['damage', 'death_save', 'secret_revealed'].includes(e.type)
+
+/**
+ * Splits a paragraph by its marks. The marks for a new place and for a blow
+ * count only in a turn where that happened. While the text is still arriving
+ * the last mark may be open.
+ */
+export function marks(text: string, events: GameEvent[], live = false): Part[] {
+  const parts: Part[] = []
+  const add = (kind: Kind, text: string) => {
+    if (kind === 'place' && !events.some((e) => e.type === 'scene_changed')) kind = 'plain'
+    if (kind === 'blow' && !events.some(isBlow)) kind = 'plain'
+    text = text.replaceAll('*', '')
+    const last = parts.at(-1)
+    if (kind === 'plain' && last?.kind === 'plain') last.text += text
+    else if (text) parts.push({ kind, text })
+  }
+  let at = 0
+  for (const m of text.matchAll(CLOSED)) {
+    add('plain', text.slice(at, m.index))
+    const [sign, inner] = m.slice(1).filter((s) => s !== undefined)
+    add(SIGNS[sign], inner ?? m[0])
+    at = m.index + m[0].length
+  }
+  const rest = text.slice(at)
+  const open = live ? OPEN.exec(rest) : null
+  if (!open) add('plain', rest)
+  else {
+    const kind = SIGNS[open[0]]
+    add('plain', rest.slice(0, open.index))
+    add(kind, rest.slice(open.index + (kind === 'speech' || kind === 'faint' ? 0 : open[0].length)))
+  }
+  return parts
+}

@@ -4,7 +4,7 @@ use std::sync::Mutex;
 use async_trait::async_trait;
 use serde_json::{Value, json};
 use zar_ai::*;
-use zar_rules::{Character, Dice, Life};
+use zar_rules::{About, Character, Dice, Gender, Life};
 use zar_session::*;
 
 type Answer = Result<Reply, AiError>;
@@ -39,7 +39,7 @@ fn reply(text: &str, tools: Vec<(&str, Value)>, stop: Stop) -> Answer {
         .enumerate()
         .map(|(i, (n, v))| ToolCall { id: format!("c{i}"), name: n.into(), input: Ok(v) })
         .collect();
-    let usage = Some(Usage { input_tokens: 10, output_tokens: 1 });
+    let usage = Some(Usage { input_tokens: 10, output_tokens: 1, cached_tokens: 0 });
     Ok(Reply { message: AssistantMessage { text: text.into(), tool_calls, raw: json!([]) }, stop, usage })
 }
 fn says(text: &str) -> Answer {
@@ -181,42 +181,38 @@ async fn branch_effects_need_a_check() {
 }
 
 #[tokio::test]
-async fn item_work_needs_the_bag_first() {
-    let m = Scripted::new(vec![
-        calls(vec![gold("always")]),
-        calls(vec![gold("always"), plain()]),
-        says("Tamam."),
-    ]);
-    let o = turn(&state(), &m).await.unwrap();
-    let r = results(&m.requests()[1]);
-    assert!(r[0].is_error);
-    assert!(r[0].content.contains("greatsword"), "the refusal shows the bag: {}", r[0].content);
-    assert_eq!(has_gold(&o.state), 9);
-    assert!(!whole(&m.requests()[0]).contains("greatsword"), "the bag is not sent before it is needed");
+async fn the_narrator_gets_the_bag_only_when_it_plays_a_part() {
+    for (effects, shown) in [(vec![gold("always"), plain()], true), (vec![plain()], false)] {
+        let m = Scripted::new(vec![calls(effects), says("Tamam.")]);
+        turn(&state(), &m).await.unwrap();
+        assert_eq!(whole(&m.requests()[1]).contains("greatsword"), shown);
+    }
 }
 
 #[tokio::test]
 async fn reading_counts_from_the_next_reply() {
-    let m = Scripted::new(vec![
-        calls(vec![read("bag"), gold("always"), plain()]),
-        calls(vec![plain()]),
-        says("Tamam."),
-    ]);
-    let o = turn(&state(), &m).await.unwrap();
+    let mut s = state();
+    s.npcs.push(npc("Rıza"));
+    let look = ("read", json!({"topic":"person","query":"Rıza"}));
+    let change =
+        act("upsert_npc", "always", json!({"name":"Rıza","place":"","attitude":"","note":"","alive":false}));
+    let m = Scripted::new(vec![calls(vec![look, change, plain()]), calls(vec![plain()]), says("Tamam.")]);
+    let o = turn(&s, &m).await.unwrap();
     let errors: Vec<_> = results(&m.requests()[1]).iter().map(|r| r.is_error).collect();
     assert_eq!(errors, [false, true, true]);
-    assert_eq!(has_gold(&o.state), 4);
+    assert!(o.state.npcs[0].alive);
 }
 
 #[tokio::test]
-async fn wounds_maps_and_people_must_be_read_too() {
+async fn maps_and_people_must_be_read_first() {
     let mut s = state();
+    s.premise = "Kardeşim Selma kayıp".into();
     s.npcs.push(npc("Rıza"));
     let person = json!({"name":"rıza","place":"","attitude":"","note":"","alive":true});
     let m = Scripted::new(vec![
         calls(vec![
             hurt("always"),
-            act("place_on_map", "always", json!({"name":"Rıza","x":0,"y":0})),
+            act("paint_map", "always", json!({"areas":[]})),
             act("upsert_npc", "always", person.clone()),
             act(
                 "upsert_npc",
@@ -229,8 +225,8 @@ async fn wounds_maps_and_people_must_be_read_too() {
     ]);
     let o = turn(&s, &m).await.unwrap();
     let r = results(&m.requests()[1]);
-    assert_eq!(r.iter().map(|r| r.is_error).collect::<Vec<_>>(), [true, true, true, false]);
-    assert!(r[0].content.contains("12/12") && r[2].content.contains("topallar"));
+    assert_eq!(r.iter().map(|r| r.is_error).collect::<Vec<_>>(), [false, true, true, false]);
+    assert!(r[2].content.contains("topallar"));
     assert_eq!(o.state.npcs.len(), 2);
 }
 
@@ -269,18 +265,12 @@ async fn people_who_take_part_must_be_on_record() {
 #[tokio::test]
 async fn missing_item_cannot_be_used() {
     let uses = |item: &str| resolve(json!({"uses_items":true,"items":[item]}));
-    let m = Scripted::new(vec![
-        calls(vec![uses("yay")]),
-        calls(vec![uses("yay")]),
-        calls(vec![uses("greatsword")]),
-        says("Tamam."),
-    ]);
+    let m = Scripted::new(vec![calls(vec![uses("yay")]), calls(vec![uses("greatsword")]), says("Tamam.")]);
     turn(&state(), &m).await.unwrap();
     let seen = m.requests();
-    assert!(results(&seen[1])[0].content.contains("greatsword"));
-    let second = results(&seen[2]);
-    assert!(second[0].is_error && second[0].content.contains("yay"));
-    assert!(whole(&seen[3]).contains("greatsword"), "the narrator gets the bag when it matters");
+    let first = results(&seen[1]);
+    assert!(first[0].is_error && first[0].content.contains("yay"));
+    assert!(whole(&seen[2]).contains("greatsword"), "the narrator gets the bag when it matters");
 }
 
 #[tokio::test]
@@ -317,7 +307,7 @@ async fn deciding_text_is_not_shown() {
     let o = o.unwrap();
     assert_eq!(o.narration, "Sis dağılıyor.");
     assert_eq!(live, [LiveEvent::Text("Sis dağılıyor.".into())]);
-    assert_eq!(o.state.usage, Usage { input_tokens: 20, output_tokens: 2 });
+    assert_eq!(o.state.usage, Usage { input_tokens: 20, output_tokens: 2, cached_tokens: 0 });
 }
 
 #[tokio::test]
@@ -547,10 +537,13 @@ async fn the_past_is_shown_in_full() {
 
 #[tokio::test]
 async fn reading_the_same_again_does_not_hold_the_decision_back() {
-    let again = || calls(vec![read("bag"), gold("always"), plain()]);
+    let mut s = state();
+    s.npcs.push(npc("Rıza"));
+    let look = || ("read", json!({"topic":"person","query":"Rıza"}));
+    let again = || calls(vec![look(), saves("Rıza"), plain()]);
     let m = Scripted::new(vec![again(), again(), says("Tamam.")]);
-    let r = turn(&state(), &m).await.unwrap();
-    assert_eq!(has_gold(&r.state), has_gold(&state()) + 5);
+    let r = turn(&s, &m).await.unwrap();
+    assert_eq!(r.state.npcs[0].note, "");
     assert_eq!(m.requests().len(), 3);
 }
 
@@ -668,4 +661,120 @@ async fn asking_again_for_someone_unknown_does_not_hold_the_decision_back() {
     assert_eq!(turn(&state(), &m).await.unwrap().state.scene.title, "Han");
     let r = results(&m.requests()[1]);
     assert!(r[0].content.contains("Sefra is not on record") && r[2].is_error);
+}
+
+fn offered(r: &Request) -> Vec<String> {
+    let text = whole(r);
+    let list = text.split("# Names for new people and places").nth(1).expect("names are offered");
+    let list = list.split("# The player writes").next().unwrap();
+    let words = list.split(|c: char| !c.is_alphabetic());
+    words
+        .filter(|w| w.len() > 3 && w.starts_with(char::is_uppercase) && !["Women", "Places"].contains(w))
+        .map(str::to_owned)
+        .collect()
+}
+fn saves(name: &str) -> (&'static str, Value) {
+    act("upsert_npc", "always", json!({"name":name,"place":"Rıhtım","attitude":"","note":"","alive":true}))
+}
+
+#[tokio::test]
+async fn new_people_take_a_name_from_the_program() {
+    let look = Scripted::new(vec![calls(vec![plain()]), says("Tamam.")]);
+    turn(&state(), &look).await.unwrap();
+    let names = offered(&look.requests()[0]);
+    assert_eq!(names.len(), 6, "{names:?}");
+    assert!(!whole(&look.requests()[1]).contains(&names[0]), "the narrator does not need them");
+
+    let good = format!("Kaptan {}", names[0]);
+    let m = Scripted::new(vec![
+        calls(vec![saves("Feride"), plain()]),
+        calls(vec![saves(&good), plain()]),
+        says("Tamam."),
+    ]);
+    let o = turn(&state(), &m).await.unwrap();
+    assert_eq!(o.state.npcs.iter().map(|n| n.name.as_str()).collect::<Vec<_>>(), [good.as_str()]);
+    let told = &results(&m.requests()[1])[0];
+    assert!(told.is_error && told.content.contains(&names[0]), "{told:?}");
+}
+
+#[tokio::test]
+async fn names_from_the_player_or_the_story_are_kept() {
+    for (premise, input) in [("Dostum Kemal kayıp", "Bakıyorum"), ("", "Kardeşim Kemal'i arıyorum")] {
+        let s = GameState::new(Lang::Tr, premise, Character::starter("Ada"));
+        let m = Scripted::new(vec![calls(vec![saves("Kemal"), plain()]), says("Tamam.")]);
+        assert_eq!(play(&s, input, 42, &m).await.0.unwrap().state.npcs.len(), 1);
+    }
+    let mut s = state();
+    s.npcs.push(npc("Feride"));
+    s.scene.title = "Rıhtım".into();
+    let m = Scripted::new(vec![calls(vec![saves("Feride"), plain()]), says("Tamam.")]);
+    assert_eq!(turn(&s, &m).await.unwrap().state.npcs.len(), 1, "people on record stay who they are");
+}
+
+/// Sending the small records costs less than one refused decision.
+#[tokio::test]
+async fn small_records_are_read_in_advance() {
+    let mut s = state();
+    s.scene.title = "Rıhtım".into();
+    s.npcs.push(npc("Rıza"));
+    s.npcs.push(Npc { place: "Kale".into(), note: "kel".into(), ..npc("Murat") });
+    let m = Scripted::new(vec![
+        calls(vec![gold("always"), hurt("always"), saves("Rıza"), plain()]),
+        says("Tamam."),
+    ]);
+    let o = turn(&s, &m).await.unwrap();
+    assert_eq!(has_gold(&o.state), 9);
+    let asked = whole(&m.requests()[0]);
+    assert!(asked.contains("javelin x8") && asked.contains("topallar"));
+    assert!(!asked.contains("kel"), "people elsewhere are read when needed");
+}
+
+#[tokio::test]
+async fn a_turn_knows_its_own_tokens() {
+    let mut s = state();
+    s.usage = Usage { input_tokens: 100, output_tokens: 10, cached_tokens: 50 };
+    let m = Scripted::new(vec![calls(vec![plain()]), says("Tamam.")]);
+    let o = turn(&s, &m).await.unwrap();
+    assert_eq!(o.usage, Usage { input_tokens: 20, output_tokens: 2, cached_tokens: 0 });
+    assert_eq!(o.state.usage, Usage { input_tokens: 120, output_tokens: 12, cached_tokens: 50 });
+}
+
+#[tokio::test]
+async fn both_steps_know_who_the_character_is() {
+    let mut s = state();
+    s.character.about = About {
+        gender: Gender::Woman,
+        age: Some(34),
+        personality: "Alaycı ama sadık".into(),
+        past: "Kardeşi Kemal denizde kayboldu".into(),
+    };
+    let m = Scripted::new(vec![calls(vec![saves("Kemal"), plain()]), says("Tamam.")]);
+    turn(&s, &m).await.unwrap();
+    for r in m.requests() {
+        for part in ["a woman", "34 years old", "Alaycı ama sadık", "Kardeşi Kemal"] {
+            assert!(r.system.contains(part), "{part}");
+        }
+    }
+    let m = Scripted::new(vec![calls(vec![plain()]), says("Tamam.")]);
+    turn(&state(), &m).await.unwrap();
+    assert!(!whole(&m.requests()[0]).contains("years old"), "what the player left open is not made up");
+}
+
+/// The marks for a new place and for a blow are explained only when there was one.
+#[tokio::test]
+async fn marks_belong_to_what_happened() {
+    let told = |m: &Scripted| m.requests().last().unwrap().system.clone();
+    for (effects, place, blow) in [
+        (vec![plain()], false, false),
+        (vec![scene("Kuyu"), plain()], true, false),
+        (vec![hurt("always"), plain()], false, true),
+        (vec![check(30)], false, true),
+    ] {
+        let m = Scripted::new(vec![calls(effects), says("Tamam.")]);
+        turn(&state(), &m).await.unwrap();
+        let system = told(&m);
+        assert!(system.contains("*...*") && system.contains("(...)"));
+        assert_eq!(system.contains("[...]"), place);
+        assert_eq!(system.contains("**...**"), blow);
+    }
 }

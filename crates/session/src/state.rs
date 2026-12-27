@@ -1,8 +1,8 @@
 use serde::{Deserialize, Serialize};
 use zar_ai::Usage;
-use zar_rules::{Character, CheckRequest, CheckResult, Life};
+use zar_rules::{Character, CheckRequest, CheckResult};
 
-use crate::{MAX_INPUT_CHARS, Map, MapView, MoveError, Spot};
+use crate::{MAX_INPUT_CHARS, Map, MapView, Spot};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -178,15 +178,6 @@ impl GameState {
     fn is_alive(&self, name: &str) -> bool {
         self.npcs.iter().find(|n| same_name(&n.name, name)).is_none_or(|n| n.alive)
     }
-
-    /// Walks the player across the map, outside a turn.
-    pub fn walk(&mut self, x: usize, y: usize) -> Result<(), MoveError> {
-        let map = self.map.as_mut().ok_or(MoveError::NoMap)?;
-        if self.character.life != Life::Awake {
-            return Err(MoveError::CannotMove);
-        }
-        map.walk(Spot { x, y })
-    }
 }
 
 /// Ignores case, including the Turkish dotted and dotless i.
@@ -208,14 +199,59 @@ pub struct PastTurn {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum GameEvent {
-    Check { reason: String, request: CheckRequest, result: CheckResult },
-    Damage { reason: String, rolls: Vec<u32>, total: i32 },
-    Heal { reason: String, rolls: Vec<u32>, total: i32 },
-    DeathSave { roll: u32 },
-    NpcChanged { name: String },
-    SceneChanged { title: String },
-    MapDrawn { name: String },
-    SecretRevealed { text: String },
-    ItemGained { item: String, count: u32 },
-    ItemLost { item: String, count: u32 },
+    Check {
+        reason: String,
+        request: CheckRequest,
+        result: CheckResult,
+    },
+    Damage {
+        reason: String,
+        rolls: Vec<u32>,
+        total: i32,
+    },
+    Heal {
+        reason: String,
+        rolls: Vec<u32>,
+        total: i32,
+    },
+    DeathSave {
+        roll: u32,
+    },
+    NpcChanged {
+        name: String,
+    },
+    SceneChanged {
+        title: String,
+    },
+    MapDrawn {
+        name: String,
+    },
+    /// Every tile on the way, the first and the last one as well.
+    Moved {
+        name: String,
+        path: Vec<Spot>,
+    },
+    SecretRevealed {
+        text: String,
+    },
+    ItemGained {
+        item: String,
+        count: u32,
+    },
+    ItemLost {
+        item: String,
+        count: u32,
+    },
+}
+
+impl GameEvent {
+    /// Whether something goes wrong, hurts or comes to light. The interface
+    /// asks the same in `marks.ts`.
+    pub(crate) fn is_blow(&self) -> bool {
+        match self {
+            Self::Check { result, .. } => !result.success,
+            Self::Damage { .. } | Self::DeathSave { .. } | Self::SecretRevealed { .. } => true,
+            _ => false,
+        }
+    }
 }

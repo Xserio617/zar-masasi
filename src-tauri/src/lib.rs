@@ -32,7 +32,6 @@ pub fn run() {
             commands::list_adventures,
             commands::create_adventure,
             commands::open_adventure,
-            commands::move_to,
             commands::edit_journal,
             commands::take_turn,
         ])

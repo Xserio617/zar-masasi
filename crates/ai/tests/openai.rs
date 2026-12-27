@@ -36,7 +36,20 @@ async fn streams_text_and_usage() {
     let r = r.unwrap();
     assert_eq!(seen, ["Mer", "haba"]);
     assert_eq!((r.message.text.as_str(), r.stop), ("Merhaba", Stop::End));
-    assert_eq!(r.usage, Some(Usage { input_tokens: 25, output_tokens: 15 }));
+    assert_eq!(r.usage, Some(Usage { input_tokens: 25, output_tokens: 15, cached_tokens: 0 }));
+}
+
+#[tokio::test]
+async fn counts_what_the_provider_had_cached() {
+    for cached in
+        [json!({"prompt_tokens_details":{"cached_tokens":20}}), json!({"prompt_cache_hit_tokens":20})]
+    {
+        let mut usage = json!({"prompt_tokens":25,"completion_tokens":15});
+        usage.as_object_mut().unwrap().extend(cached.as_object().unwrap().clone());
+        let s = server(200, done(&[finish("stop"), json!({"choices":[],"usage":usage})])).await;
+        let r = send(&model(&s), &hello()).await.0.unwrap();
+        assert_eq!(r.usage, Some(Usage { input_tokens: 25, output_tokens: 15, cached_tokens: 20 }));
+    }
 }
 
 #[tokio::test]

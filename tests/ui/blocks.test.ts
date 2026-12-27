@@ -12,7 +12,7 @@ const KEY: Record<string, [string, string | null]> = {
 /** '?' is a tile the player has not seen. */
 function map(...rows: string[]): MapView {
   const cells = [...rows.join('')].map((k): Cell | null => (k === '?' ? null : { ground: KEY[k][0], object: KEY[k][1] }))
-  return { name: '', width: rows[0].length, height: rows.length, cells, player: { x: 0, y: 0 }, people: [], reach: [] }
+  return { name: '', width: rows[0].length, height: rows.length, cells, player: { x: 0, y: 0 }, people: [] }
 }
 const at = (pieces: Piece[], x: number, y: number) => pieces.filter((p) => p.x === x && p.y === y).map((p) => (p.part ? `${p.tile} ${p.part}` : p.tile))
 const ground = (m: MapView, x: number, y: number) => at(arrange(m).ground, x, y).filter((t) => !/:\d/.test(t))

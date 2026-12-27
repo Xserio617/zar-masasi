@@ -28,8 +28,23 @@ export interface StoryItem {
   note: string
   icon: string
 }
+export type Gender = 'woman' | 'man' | 'nonbinary' | 'open'
+/** Who the character is beyond the rules. Everything may be left open. */
+export interface About {
+  gender: Gender
+  age: number | null
+  personality: string
+  past: string
+}
+export interface Usage {
+  /** Everything that was sent, cached or not. */
+  input_tokens: number
+  output_tokens: number
+  cached_tokens: number
+}
 export interface Character {
   name: string
+  about: About
   species: string
   class: string
   level: number
@@ -58,7 +73,6 @@ export interface MapView {
   cells: (Cell | null)[]
   player: Spot
   people: (Spot & { name: string; alive: boolean })[]
-  reach: Spot[]
 }
 /** Something the DM must not forget. Closed ones are over. */
 export interface Fact {
@@ -85,7 +99,7 @@ export interface PlayerView {
   facts: Fact[]
   chapters: Chapter[]
   map: MapView | null
-  usage: { input_tokens: number; output_tokens: number }
+  usage: Usage
 }
 export type CheckEvent = {
   type: 'check'
@@ -99,6 +113,7 @@ export type GameEvent =
   | { type: 'death_save'; roll: number }
   | { type: 'npc_changed' | 'map_drawn'; name: string }
   | { type: 'scene_changed'; title: string }
+  | { type: 'moved'; name: string; path: Spot[] }
   | { type: 'item_gained' | 'item_lost'; item: string; count: number }
   | { type: 'secret_revealed'; text: string }
 export interface SavedTurn {
@@ -106,6 +121,8 @@ export interface SavedTurn {
   player: string
   narration: string
   events: GameEvent[]
+  /** Null in turns played before tokens were counted. */
+  usage: Usage | null
 }
 export interface OpenAdventure {
   /** A turn is being played right now, with the pending text. */
@@ -141,10 +158,9 @@ export const saveSetup = (settings: Settings, key: string | null) => call<null>(
 export const testConnection = (settings: Settings, key: string | null) =>
   call<'ready' | 'no_tool_support'>('test_connection', { settings, key })
 export const listAdventures = () => call<AdventureInfo[]>('list_adventures')
-export const createAdventure = (title: string, premise: string, characterName: string) =>
-  call<number>('create_adventure', { title, premise, characterName })
+export const createAdventure = (title: string, premise: string, characterName: string, about: About) =>
+  call<number>('create_adventure', { title, premise, characterName, about })
 export const openAdventure = (id: number) => call<OpenAdventure>('open_adventure', { id })
-export const moveTo = (id: number, x: number, y: number) => call<PlayerView>('move_to', { id, x, y })
 export const editJournal = (id: number, edit: JournalEdit) => call<PlayerView>('edit_journal', { id, edit })
 export function takeTurn(id: number, text: string, onmessage: (m: LiveMessage) => void) {
   const channel = new Channel<LiveMessage>()

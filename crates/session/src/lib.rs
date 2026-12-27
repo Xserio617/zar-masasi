@@ -12,7 +12,7 @@ mod turn;
 #[cfg(test)]
 mod tests;
 
-pub use map::{Cell, Ground, Map, MapView, MoveError, Object, Person, PersonView, Spot};
+pub use map::{Cell, Ground, Map, MapView, Object, Person, PersonView, Spot};
 pub use state::{
     Chapter, EditError, Fact, FactKind, GameEvent, GameState, JournalEdit, Lang, Npc, PastTurn, PlayerView,
     Scene, Secret,

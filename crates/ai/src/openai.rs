@@ -97,8 +97,13 @@ impl Received {
         }
         if let Some(u) = e["usage"].as_object() {
             let n = |key: &str| u.get(key).and_then(Value::as_u64).unwrap_or_default();
-            self.usage =
-                Some(Usage { input_tokens: n("prompt_tokens"), output_tokens: n("completion_tokens") });
+            // DeepSeek has its own name for it.
+            let cached = u.get("prompt_tokens_details").and_then(|d| d["cached_tokens"].as_u64());
+            self.usage = Some(Usage {
+                input_tokens: n("prompt_tokens"),
+                output_tokens: n("completion_tokens"),
+                cached_tokens: cached.unwrap_or_else(|| n("prompt_cache_hit_tokens")),
+            });
         }
         let choice = &e["choices"][0];
         if let Some(reason) = choice["finish_reason"].as_str() {

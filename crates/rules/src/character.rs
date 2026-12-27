@@ -200,9 +200,32 @@ pub struct StoryItem {
     pub icon: ItemIcon,
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Gender {
+    Woman,
+    Man,
+    Nonbinary,
+    /// The player did not say.
+    #[default]
+    Open,
+}
+
+/// Who the character is beyond the rules. Everything may be left open.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct About {
+    pub gender: Gender,
+    pub age: Option<u16>,
+    pub personality: String,
+    pub past: String,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Character {
     pub name: String,
+    #[serde(default)]
+    pub about: About,
     pub species: String,
     pub class: String,
     pub level: u8,
@@ -223,6 +246,7 @@ impl Character {
     pub fn starter(name: &str) -> Self {
         Self {
             name: name.to_owned(),
+            about: About::default(),
             species: "Human".to_owned(),
             class: "Fighter".to_owned(),
             level: 1,

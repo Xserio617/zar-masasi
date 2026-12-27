@@ -2,7 +2,7 @@
   import Diorama from '../lib/Diorama.svelte'
   import Token from '../lib/Token.svelte'
   import { PLAYER } from '../lib/people'
-  import { type AdventureInfo, type Lang, codeOf, createAdventure, listAdventures } from '../lib/api'
+  import { type AdventureInfo, type Gender, type Lang, codeOf, createAdventure, listAdventures } from '../lib/api'
   import { label, t } from '../lib/i18n'
 
   interface Props {
@@ -18,6 +18,11 @@
   let title = $state('')
   let name = $state('')
   let premise = $state('')
+  const GENDERS: Gender[] = ['open', 'woman', 'man', 'nonbinary']
+  let gender = $state<Gender>('open')
+  let age = $state<number | null>(null)
+  let personality = $state('')
+  let past = $state('')
   let error = $state('')
 
   const fail = (e: unknown) => (error = codeOf(e))
@@ -30,7 +35,8 @@
     if (busy) return
     busy = true
     error = ''
-    await createAdventure(title, premise, name).then(onopen, fail)
+    const about = { gender, age: age ?? null, personality, past }
+    await createAdventure(title, premise, name, about).then(onopen, fail)
     busy = false
   }
 </script>
@@ -55,6 +61,23 @@
         <input id="name" bind:value={name} required maxlength="40" />
         <small>{t(lang, 'home.characterHint')}</small>
       </div>
+      <div class="pair">
+        <label class="field">
+          {t(lang, 'who.gender')}
+          <select bind:value={gender}>
+            {#each GENDERS as g}<option value={g}>{label(lang, 'gender', g)}</option>{/each}
+          </select>
+        </label>
+        <label class="field">{t(lang, 'who.age')}<input type="number" bind:value={age} min="1" max="9999" step="1" /></label>
+      </div>
+      <label class="field">
+        {t(lang, 'who.personality')}
+        <textarea bind:value={personality} rows="2" maxlength="4000" placeholder={t(lang, 'who.personalityHint')}></textarea>
+      </label>
+      <label class="field">
+        {t(lang, 'who.past')}
+        <textarea bind:value={past} rows="3" maxlength="4000" placeholder={t(lang, 'who.pastHint')}></textarea>
+      </label>
       <label class="field">
         {t(lang, 'home.premise')}
         <textarea bind:value={premise} rows="4" maxlength="4000" placeholder={t(lang, 'home.premiseHint')}></textarea>
@@ -116,6 +139,11 @@
     display: grid;
     gap: 20px;
     max-width: 640px;
+  }
+  .pair {
+    display: grid;
+    grid-template-columns: 2fr 1fr;
+    gap: 20px;
   }
   small {
     font-size: 16px;

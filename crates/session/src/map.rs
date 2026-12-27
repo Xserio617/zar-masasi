@@ -5,6 +5,8 @@ use std::collections::VecDeque;
 
 use serde::{Deserialize, Serialize};
 
+use crate::state::{fold, same_name};
+
 pub(crate) const MAX_WIDTH: usize = 20;
 pub(crate) const MAX_HEIGHT: usize = 14;
 
@@ -122,18 +124,6 @@ pub struct MapView {
     pub cells: Vec<Option<Cell>>,
     pub player: Spot,
     pub people: Vec<PersonView>,
-    /// Tiles the player can walk to right now.
-    pub reach: Vec<Spot>,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq, thiserror::Error)]
-pub enum MoveError {
-    #[error("there is no map")]
-    NoMap,
-    #[error("the character cannot move")]
-    CannotMove,
-    #[error("there is no way there")]
-    NoPath,
 }
 
 /// The tiles between two spots, both ends left out.
@@ -182,10 +172,6 @@ impl Map {
         &mut self.cells[i]
     }
 
-    fn occupied(&self, s: Spot) -> bool {
-        self.people.iter().any(|p| p.at == s)
-    }
-
     /// Everyone must stand on their own walkable tile.
     pub(crate) fn check_places(&self) -> Result<(), String> {
         let all = std::iter::once(("the player", self.player))
@@ -207,10 +193,13 @@ impl Map {
         Ok(())
     }
 
+    /// Straight ones first, so that ways do not zigzag.
     fn neighbours(&self, s: Spot) -> impl Iterator<Item = Spot> + '_ {
-        (-1..=1).flat_map(|dy| (-1..=1).map(move |dx| (dx, dy))).filter_map(move |(dx, dy)| {
+        const STEPS: [(isize, isize); 8] =
+            [(0, -1), (-1, 0), (1, 0), (0, 1), (-1, -1), (1, -1), (-1, 1), (1, 1)];
+        STEPS.into_iter().filter_map(move |(dx, dy)| {
             let to = Spot { x: s.x.checked_add_signed(dx)?, y: s.y.checked_add_signed(dy)? };
-            (to != s && self.contains(to)).then_some(to)
+            self.contains(to).then_some(to)
         })
     }
 
@@ -235,47 +224,81 @@ impl Map {
         }
     }
 
-    /// Where each reachable tile is entered from, over seen tiles only.
-    fn routes(&self) -> Vec<Option<Spot>> {
+    /// Whether one step leads from one tile to the next, not past the corner
+    /// of a wall.
+    fn touches(&self, a: Spot, b: Spot) -> bool {
+        let wall = |x, y| self.cell(Spot { x, y }).is_wall();
+        a.x == b.x || a.y == b.y || !(wall(b.x, a.y) || wall(a.x, b.y))
+    }
+
+    /// The shortest way from a tile to the first one that will do. Both ends
+    /// are part of it. Nobody walks through others.
+    fn way(&self, start: Spot, will_do: impl Fn(Spot) -> bool) -> Option<Vec<Spot>> {
+        let taken: Vec<Spot> = self.people.iter().map(|p| p.at).chain([self.player]).collect();
         let mut from = vec![None; self.cells.len()];
-        let mut queue = VecDeque::from([self.player]);
+        let mut queue = VecDeque::from([start]);
         while let Some(s) = queue.pop_front() {
+            if will_do(s) && (s == start || !taken.contains(&s)) {
+                let mut path = vec![s];
+                while let Some(before) =
+                    path.last().filter(|&&l| l != start).and_then(|&l| from[self.index(l)])
+                {
+                    path.push(before);
+                }
+                path.reverse();
+                return Some(path);
+            }
             for to in self.neighbours(s) {
                 let i = self.index(to);
-                let free = self.seen[i] && self.cells[i].walkable() && !self.occupied(to);
-                let corner = to.x != s.x
-                    && to.y != s.y
-                    && (self.cell(Spot { x: to.x, y: s.y }).is_wall()
-                        || self.cell(Spot { x: s.x, y: to.y }).is_wall());
-                if to != self.player && from[i].is_none() && free && !corner {
+                let free = self.cells[i].walkable() && !taken.contains(&to);
+                if to != start && from[i].is_none() && free && self.touches(s, to) {
                     from[i] = Some(s);
                     queue.push_back(to);
                 }
             }
         }
-        from
+        None
     }
 
-    pub(crate) fn walk(&mut self, to: Spot) -> Result<(), MoveError> {
-        if !self.contains(to) {
-            return Err(MoveError::NoPath);
+    /// Where a person, an object or a kind of ground is.
+    fn targets(&self, name: &str, player: &str) -> Vec<Spot> {
+        if same_name(name, player) {
+            return vec![self.player];
         }
-        let from = self.routes();
-        let mut path = vec![to];
-        let mut at = from[self.index(to)].ok_or(MoveError::NoPath)?;
-        while at != self.player {
-            path.push(at);
-            at = from[self.index(at)].ok_or(MoveError::NoPath)?;
+        if let Some(p) = self.people.iter().find(|p| same_name(&p.name, name)) {
+            return vec![p.at];
         }
-        for step in path.into_iter().rev() {
-            self.player = step;
-            self.look();
+        let texture = fold(name).replace(' ', "_");
+        let is = |c: Cell| c.object.map(Object::name) == Some(&texture) || c.ground.name() == texture;
+        self.spots().filter(|&s| is(self.cell(s))).collect()
+    }
+
+    /// Lets somebody walk up to a person or thing and gives the way they took.
+    /// Someone who was not on the map yet comes in next to it.
+    pub(crate) fn approach(&mut self, who: &str, to: &str, player: &str) -> Option<Vec<Spot>> {
+        let targets = self.targets(to, player);
+        let near = |map: &Self, s: Spot| {
+            targets.iter().any(|&t| map.neighbours(t).any(|n| n == s) && map.touches(s, t))
+        };
+        if same_name(who, player) {
+            let path = self.way(self.player, |s| near(self, s))?;
+            for &step in &path {
+                self.player = step;
+                self.look();
+            }
+            return Some(path);
         }
-        Ok(())
+        if let Some(i) = self.people.iter().position(|p| same_name(&p.name, who)) {
+            let path = self.way(self.people[i].at, |s| near(self, s))?;
+            self.people[i].at = *path.last()?;
+            return Some(path);
+        }
+        let at = targets.iter().find_map(|&t| self.way(t, |s| s != t && self.cell(s).walkable()))?.pop()?;
+        self.people.push(Person { name: who.to_owned(), at });
+        Some(vec![at])
     }
 
     pub(crate) fn view(&self, alive: impl Fn(&str) -> bool) -> MapView {
-        let routes = self.routes();
         MapView {
             name: self.name.clone(),
             width: self.width,
@@ -288,7 +311,6 @@ impl Map {
                 .filter(|p| self.in_sight(p.at))
                 .map(|p| PersonView { name: p.name.clone(), x: p.at.x, y: p.at.y, alive: alive(&p.name) })
                 .collect(),
-            reach: self.spots().zip(routes).filter_map(|(s, from)| from.map(|_| s)).collect(),
         }
     }
 }

@@ -34,12 +34,12 @@ export const map: MapView = {
   ],
   player: { x: 0, y: 0 },
   people: [{ name: 'Reis', x: 1, y: 1, alive: true }],
-  reach: [{ x: 0, y: 1 }],
 }
 
 export const view = (change: Partial<PlayerView> = {}): PlayerView => ({
   character: {
     name: 'Işıl',
+    about: { gender: 'woman', age: 34, personality: 'Alaycı', past: 'Kardeşi kayıp' },
     species: 'Human',
     class: 'Fighter',
     level: 1,
@@ -65,7 +65,7 @@ export const view = (change: Partial<PlayerView> = {}): PlayerView => ({
   ],
   chapters: [{ last_turn: 30, text: 'Limana vardın.' }],
   map,
-  usage: { input_tokens: 1200, output_tokens: 300 },
+  usage: { input_tokens: 41200, output_tokens: 5130, cached_tokens: 30000 },
   ...change,
 })
 
@@ -74,5 +74,6 @@ export const turn = (change: Partial<SavedTurn> = {}): SavedTurn => ({
   player: 'Bakıyorum',
   narration: 'Sis var.',
   events: [],
+  usage: { input_tokens: 12000, output_tokens: 400, cached_tokens: 9000 },
   ...change,
 })

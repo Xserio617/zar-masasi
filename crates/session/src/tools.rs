@@ -32,11 +32,11 @@ pub(crate) fn specs() -> Vec<ToolSpec> {
     };
     let grounds: Vec<&str> = Ground::ALL.iter().map(|g| g.name()).collect();
     let textures: Vec<&str> = grounds.iter().copied().chain(Object::ALL.iter().map(|o| o.name())).collect();
-    let areas = || {
+    let areas = |texture: Value| {
         json!({"type": "array", "items": {
             "type": "object",
             "properties": {
-                "texture": {"type": "string", "enum": textures},
+                "texture": texture,
                 "x": {"type": "integer"}, "y": {"type": "integer"},
                 "width": {"type": "integer"}, "height": {"type": "integer"}
             },
@@ -131,7 +131,7 @@ pub(crate) fn specs() -> Vec<ToolSpec> {
                 "name": text(),
                 "width": {"type": "integer"}, "height": {"type": "integer"},
                 "ground": {"type": "string", "enum": grounds},
-                "areas": areas(),
+                "areas": areas(json!({"type": "string", "enum": textures})),
                 "player": {"type": "object", "properties": {"x": {"type": "integer"}, "y": {"type": "integer"}},
                     "required": ["x", "y"], "additionalProperties": false},
                 "people": {"type": "array", "items": {"type": "object",
@@ -144,17 +144,9 @@ pub(crate) fn specs() -> Vec<ToolSpec> {
             "paint_map",
             "Change tiles of the current map, for example when a door is unlocked or a wall falls. Painting the \
              floor again removes an object.",
-            json!({"areas": areas()}),
+            json!({"areas": areas(json!({"type": "string", "description": "One of the textures of draw_map"}))}),
             &[],
         ),
-        tool(
-            "place_on_map",
-            "Put a person on a tile of the current map or move them there. Use the character's own name to move \
-             the player when the story moves them.",
-            json!({"name": text(), "x": {"type": "integer"}, "y": {"type": "integer"}}),
-            &[],
-        ),
-        tool("remove_from_map", "Take a person who left off the map.", json!({"name": text()}), &[]),
     ];
     for t in &mut effects {
         t.input_schema["properties"]["when"] =
@@ -183,6 +175,16 @@ pub(crate) fn specs() -> Vec<ToolSpec> {
             "present": {"type": "array", "items": text(),
                 "description": "Those of them who are with the character and act, speak or are spoken to. Never \
                                 someone who is elsewhere"},
+            "moves": {"type": "array",
+                "description": "Everyone who changes position on the map, the player's character as well, in order. \
+                                Empty when all stay where they are",
+                "items": {"type": "object",
+                    "properties": {
+                        "who": text(),
+                        "to": {"type": "string", "description": "The person they walk up to by name, or a texture \
+                               on the map such as door or campfire, or away when they leave the map"},
+                        "when": {"type": "string", "enum": ["always", "success", "failure"]}},
+                    "required": ["who", "to", "when"], "additionalProperties": false}},
             "relies_on_past": {"type": "boolean",
                 "description": "Whether this leans on an event or a promise from before the turns you were shown"},
             "check": {
@@ -247,12 +249,6 @@ struct PlaceInput {
     name: String,
     x: usize,
     y: usize,
-}
-
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-struct RemoveInput {
-    name: String,
 }
 
 fn paint(map: &mut Map, areas: &[Area]) -> Result<(), String> {
@@ -565,31 +561,6 @@ pub(crate) fn apply(
             let PaintInput { areas } = parse(input)?;
             change_map(state, |map| paint(map, &areas))?;
             Ok(("Map changed.".to_owned(), None))
-        }
-        "place_on_map" => {
-            let PlaceInput { name, x, y } = parse(input)?;
-            let (name, at) = (filled(&name, "name")?, Spot { x, y });
-            let is_player = same_name(&name, &state.character.name);
-            change_map(state, |map| {
-                if is_player {
-                    map.player = at;
-                } else if let Some(p) = map.people.iter_mut().find(|p| same_name(&p.name, &name)) {
-                    p.at = at;
-                } else {
-                    map.people.push(Person { name, at });
-                }
-                Ok(())
-            })?;
-            Ok(("Placed.".to_owned(), None))
-        }
-        "remove_from_map" => {
-            let RemoveInput { name } = parse(input)?;
-            change_map(state, |map| {
-                let before = map.people.len();
-                map.people.retain(|p| !same_name(&p.name, &name));
-                if map.people.len() == before { Err(format!("{name} is not on the map")) } else { Ok(()) }
-            })?;
-            Ok(("Removed.".to_owned(), None))
         }
         other => Err(format!("there is no tool named {other}")),
     }

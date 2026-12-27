@@ -35,14 +35,23 @@ impl Anthropic {
             .iter()
             .map(|t| json!({"name": t.name, "description": t.description, "input_schema": t.input_schema}))
             .collect();
-        json!({
+        let mut body = json!({
             "model": self.model,
             "max_tokens": MAX_TOKENS,
             "stream": true,
             "system": req.system,
             "tools": tools,
             "messages": req.items.iter().map(message).collect::<Vec<_>>(),
-        })
+        });
+        // Requests with tools come in rows that share their beginning: the
+        // tools and rules from turn to turn, everything within a turn. Writing
+        // to the cache costs extra, so a request nothing follows goes without.
+        if !req.tools.is_empty() {
+            let keep = json!({"type": "ephemeral"});
+            body["system"] = json!([{"type": "text", "text": req.system, "cache_control": keep}]);
+            body["cache_control"] = keep;
+        }
+        body
     }
 }
 
@@ -74,7 +83,9 @@ struct Block {
 struct Received {
     blocks: Vec<Block>,
     stop: Option<String>,
-    usage: Usage,
+    /// Sent anew, written to the cache, read from the cache.
+    input: [u64; 3],
+    output: u64,
 }
 
 fn str_of<'a>(v: &'a Value, key: &str) -> &'a str {
@@ -134,12 +145,11 @@ impl Received {
 
     /// Counts are cumulative, so the last one wins.
     fn count(&mut self, usage: &Value) {
-        if let Some(n) = usage["input_tokens"].as_u64() {
-            self.usage.input_tokens = n;
+        let kinds = ["input_tokens", "cache_creation_input_tokens", "cache_read_input_tokens"];
+        for (count, kind) in self.input.iter_mut().zip(kinds) {
+            *count = usage[kind].as_u64().unwrap_or(*count);
         }
-        if let Some(n) = usage["output_tokens"].as_u64() {
-            self.usage.output_tokens = n;
-        }
+        self.output = usage["output_tokens"].as_u64().unwrap_or(self.output);
     }
 
     fn finish(self) -> Reply {
@@ -176,7 +186,11 @@ impl Received {
         Reply {
             message: AssistantMessage { text, tool_calls, raw: Value::Array(raw) },
             stop,
-            usage: Some(self.usage),
+            usage: Some(Usage {
+                input_tokens: self.input.iter().sum(),
+                output_tokens: self.output,
+                cached_tokens: self.input[2],
+            }),
         }
     }
 }

@@ -1,6 +1,9 @@
 <script lang="ts">
   import { onDestroy, tick } from 'svelte'
   import Events from '../lib/Events.svelte'
+  import RollDialog from '../lib/RollDialog.svelte'
+  import Prose from '../lib/Prose.svelte'
+  import Tokens from '../lib/Tokens.svelte'
   import MapBoard from '../lib/MapBoard.svelte'
   import Status from '../lib/Status.svelte'
   import Sheet from '../lib/Sheet.svelte'
@@ -10,14 +13,13 @@
     type Lang,
     type PlayerView,
     type SavedTurn,
-    type Spot,
     codeOf,
     editJournal,
-    moveTo,
     openAdventure,
     takeTurn,
   } from '../lib/api'
   import { type Key, label, t } from '../lib/i18n'
+  import { PACE, still } from '../lib/motion'
 
   let { lang, id, onhome }: { lang: Lang; id: number; onhome: () => void } = $props()
 
@@ -38,12 +40,17 @@
   let text = $state('')
   let error = $state('')
   let failed = $state(false)
-  let walking = $state(false)
+  /** The die waits for the player; everything after it waits as well. */
+  let rolling = $state.raw<{ event: Extract<GameEvent, { type: 'check' | 'death_save' }>; done: () => void }>()
   let log = $state<HTMLElement>()
   let box = $state<HTMLTextAreaElement>()
 
   const life = $derived(view?.character.life)
   const over = $derived(life === 'dead' && !live)
+  // A new map comes with everyone in place, so only steps on this one are shown.
+  const moves = $derived(
+    live && !live.events.some((e) => e.type === 'map_drawn') ? live.events.filter((e) => e.type === 'moved') : [],
+  )
   const fresh = $derived(!turns.length && !live && !text && !failed)
 
   /** Loads the adventure. A turn left running is waited for, not offered again. */
@@ -78,41 +85,64 @@
   }
 
   async function play(input: string) {
-    if (live || walking || !input.trim()) return
+    if (live || !input.trim()) return
     const now: Live = $state({ player: input.trim(), narration: '', events: [] })
     live = now
     error = ''
     failed = false
     follow(true)
+    let told = Promise.resolve()
+    /** When everyone will have arrived. */
+    let walked = 0
     try {
       const done = await takeTurn(id, input, (m) => {
-        if (m.kind === 'text') now.narration += m.text
-        else now.events.push(m.event)
-        follow()
+        told = told.then(async () => {
+          if (m.kind === 'game' && (m.event.type === 'check' || m.event.type === 'death_save')) await roll(m.event)
+          if (failed) return
+          if (m.kind === 'text') now.narration += m.text
+          else now.events.push(m.event)
+          if (m.kind === 'game' && m.event.type === 'moved')
+            walked = Math.max(walked, performance.now()) + m.event.path.length * PACE
+          follow()
+        })
       })
+      await told
+      // The new map would cut a walk short.
+      await new Promise((r) => setTimeout(r, still || !moves.length ? 0 : walked - performance.now()))
       view = done.view
       turns = [...turns, done.turn]
       text = ''
     } catch (e) {
       error = codeOf(e)
       failed = true
+      rolling?.done()
       text = input
+      // What the failed turn took is counted as well.
+      live = undefined
+      openAdventure(id).then(
+        (a) => {
+          if (!live) view = a.view
+        },
+        () => {},
+      )
     }
     live = undefined
     await follow()
     box?.focus()
   }
 
-  async function walk(to: Spot) {
-    if (live || walking) return
-    walking = true
-    error = ''
-    try {
-      view = await moveTo(id, to.x, to.y)
-    } catch (e) {
-      error = codeOf(e)
-    }
-    walking = false
+  /** Resolves once the player has rolled and seen the result. */
+  function roll(event: Extract<GameEvent, { type: 'check' | 'death_save' }>) {
+    return new Promise<void>((resolve) => {
+      if (failed) return resolve()
+      rolling = {
+        event,
+        done: () => {
+          rolling = undefined
+          resolve()
+        },
+      }
+    })
   }
 
   /** Resolves to whether the change was saved. */
@@ -142,9 +172,13 @@
   {#each p.events as e}
     {#if e.type === 'scene_changed'}<h2>{e.title}</h2>{/if}
   {/each}
-  <p class="you">{p.player}</p>
-  <Events {lang} events={p.events} things={view?.character.story_items ?? []} live={now} />
-  {#each p.narration.split(/\n\s*\n/).filter((s) => s.trim()) as part}<p class="told">{part}</p>{/each}
+  <p class="you"><Prose text={p.player} /></p>
+  <Events {lang} events={p.events} things={view?.character.story_items ?? []} />
+  {#each p.narration.split(/\n\s*\n/).filter((s) => s.trim()) as part}<p class="told"><Prose
+        text={part}
+        events={p.events}
+        live={now}
+      /></p>{/each}
 {/snippet}
 
 {#if !view}
@@ -155,7 +189,8 @@
     </main>
   {/if}
 {:else}
-  <div class="table">
+  {#if rolling}<RollDialog {lang} event={rolling.event} ondone={rolling.done} />{/if}
+  <div class="table" inert={!!rolling}>
     <main>
       {#if !over}<nav><button onclick={onhome}>{t(lang, 'table.home')}</button></nav>{/if}
       <div class="story" role="log" aria-busy={!!live} bind:this={log}>
@@ -204,6 +239,7 @@
             {#each HINTS as [name, start]}
               <button disabled={!!live} onclick={() => hint(start)}>{t(lang, name)}</button>
             {/each}
+            <Tokens {lang} last={turns.at(-1)?.usage ?? null} total={view.usage} />
           </div>
         {/if}
       </div>
@@ -211,13 +247,13 @@
     <aside>
       <div class="place">
       {#if view.map}
-        <MapBoard {lang} map={view.map} player={view.character.name} busy={!!live || walking} onwalk={walk} />
+        <MapBoard {lang} map={view.map} player={view.character.name} {moves} />
       {:else}
         <p class="nomap">{t(lang, 'map.none')}</p>
       {/if}
       </div>
       <Status {lang} character={view.character} />
-      <Sheet {lang} {view} busy={!!live || walking} onedit={edit} />
+      <Sheet {lang} {view} busy={!!live} onedit={edit} />
     </aside>
   </div>
 {/if}

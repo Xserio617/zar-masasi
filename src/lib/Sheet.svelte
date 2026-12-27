@@ -24,7 +24,10 @@
   let saving = $state(false)
 
   const c = $derived(view.character)
-  const number = $derived(new Intl.NumberFormat(lang))
+  const who = $derived([
+    ...(c.about.gender === 'open' ? [] : [label(lang, 'gender', c.about.gender).toLocaleLowerCase(lang)]),
+    ...(c.about.age === null ? [] : [t(lang, 'sheet.age', { age: c.about.age })]),
+  ])
   const modifier = (score: number) => {
     const m = Math.floor((score - 10) / 2)
     return m < 0 ? `−${-m}` : `+${m}`
@@ -94,7 +97,7 @@
     <Bag {lang} character={c} />
   {:else if tab === 'character'}
     <h2>{c.name}</h2>
-    <p>{t(lang, 'sheet.class', { level: c.level })}</p>
+    <p>{[t(lang, 'sheet.class', { level: c.level }), ...who].join(', ')}</p>
     {#if typeof c.life === 'object'}
       <p class="life">{t(lang, 'sheet.dying', c.life.dying)}</p>
     {:else if c.life === 'stable'}
@@ -109,12 +112,12 @@
     </div>
     <h3>{t(lang, 'sheet.skills')}</h3>
     <p>{c.skills.map((s) => label(lang, 'skill', s)).join(', ')}</p>
-    <p class="usage">
-      {t(lang, 'sheet.usage', {
-        input: number.format(view.usage.input_tokens),
-        output: number.format(view.usage.output_tokens),
-      })}
-    </p>
+    {#each ['personality', 'past'] as const as part}
+      {#if c.about[part]}
+        <h3>{t(lang, `who.${part}`)}</h3>
+        <p class="about-text">{c.about[part]}</p>
+      {/if}
+    {/each}
   {:else if tab === 'people'}
     <ul class="lines people">
       {#each view.npcs as n (n.name)}
@@ -171,6 +174,10 @@
 </div>
 
 <style>
+  .about-text {
+    white-space: pre-line;
+    overflow-wrap: anywhere;
+  }
   .tabs {
     display: flex;
     gap: 4px;
@@ -238,11 +245,6 @@
   small {
     color: var(--soft);
     font-size: 15px;
-  }
-  .usage {
-    margin-top: 20px;
-    color: var(--soft);
-    font-size: 16px;
   }
   .scene {
     margin-bottom: 16px;

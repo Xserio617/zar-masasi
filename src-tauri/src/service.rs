@@ -5,9 +5,10 @@ use std::{
     sync::{Mutex, MutexGuard, PoisonError},
 };
 
+use async_trait::async_trait;
 use serde::Serialize;
-use zar_ai::{Anthropic, Model, OpenAiCompat, Probe, probe};
-use zar_rules::Character;
+use zar_ai::{AiError, Anthropic, Model, OpenAiCompat, Probe, Reply, Request, Usage, probe};
+use zar_rules::{About, Character};
 use zar_session::{
     GameEvent, GameState, JournalEdit, LiveEvent, PastTurn, PlayerView, check_input, run_turn,
 };
@@ -66,6 +67,23 @@ impl Drop for Playing<'_> {
         lock(self.0).remove(&self.1);
     }
 }
+
+/// Counts the tokens of every reply, so that a turn that fails is counted too.
+struct Counted<'a> {
+    model: &'a dyn Model,
+    spent: Mutex<Usage>,
+}
+
+#[async_trait]
+impl Model for Counted<'_> {
+    async fn reply(&self, r: &Request, on_text: &(dyn Fn(&str) + Send + Sync)) -> Result<Reply, AiError> {
+        let reply = self.model.reply(r, on_text).await?;
+        *lock(&self.spent) += reply.usage.unwrap_or_default();
+        Ok(reply)
+    }
+}
+
+const MAX_ABOUT: usize = 4000;
 
 fn clean(key: Option<String>) -> Option<String> {
     key.map(|k| k.trim().to_owned()).filter(|k| !k.is_empty())
@@ -145,11 +163,17 @@ impl Service {
         Ok(lock(&self.store).list()?)
     }
 
-    pub fn create(&self, title: &str, premise: &str, character: &str) -> Result<i64, AppError> {
+    pub fn create(&self, title: &str, premise: &str, character: &str, about: About) -> Result<i64, AppError> {
         let mut store = lock(&self.store);
         let settings = store.settings()?.ok_or(AppError::new("missing_setup"))?;
         let (title, name) = (filled(title)?, filled(character)?);
-        let state = GameState::new(settings.lang, premise.trim(), Character::starter(name));
+        let short = |text: String| match text.trim() {
+            text if text.chars().count() > MAX_ABOUT => Err(AppError::new("input_too_long")),
+            text => Ok(text.to_owned()),
+        };
+        let about = About { personality: short(about.personality)?, past: short(about.past)?, ..about };
+        let character = Character { about, ..Character::starter(name) };
+        let state = GameState::new(settings.lang, premise.trim(), character);
         Ok(store.create(title, &state)?)
     }
 
@@ -166,10 +190,6 @@ impl Service {
         } else {
             Err(AppError::new("turn_in_progress"))
         }
-    }
-
-    pub fn move_to(&self, id: i64, x: usize, y: usize) -> Result<PlayerView, AppError> {
-        self.change(id, |state| Ok(state.walk(x, y)?))
     }
 
     /// Changes the state outside a turn.
@@ -210,13 +230,23 @@ impl Service {
         let no = turns.last().map_or(0, |t| t.no) + 1;
         let history: Vec<PastTurn> =
             turns.into_iter().map(|t| PastTurn { player: t.player, narration: t.narration }).collect();
-        let outcome = run_turn(&state, &history, text, seed, model, &|e| {
+        let model = Counted { model, spent: Mutex::default() };
+        let outcome = run_turn(&state, &history, text, seed, &model, &|e| {
             on_event(match e {
                 LiveEvent::Text(text) => LiveMessage::Text { text },
                 LiveEvent::Game(event) => LiveMessage::Game { event },
             });
         })
-        .await?;
+        .await;
+        let outcome = match outcome {
+            Ok(outcome) => outcome,
+            Err(e) => {
+                let mut state = state;
+                state.usage += *lock(&model.spent);
+                lock(&self.store).save_state(id, &state)?;
+                return Err(e.into());
+            }
+        };
         lock(&self.store).commit_turn(id, text, &outcome)?;
         Ok(PlayedTurn {
             view: outcome.state.player_view(),
@@ -225,6 +255,7 @@ impl Service {
                 player: text.to_owned(),
                 narration: outcome.narration,
                 events: outcome.events,
+                usage: Some(outcome.usage),
             },
         })
     }

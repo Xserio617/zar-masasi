@@ -1,4 +1,5 @@
 use tauri::{State, ipc::Channel};
+use zar_rules::About;
 use zar_session::{JournalEdit, PlayerView};
 use zar_storage::{AdventureInfo, Settings};
 
@@ -47,18 +48,14 @@ pub fn create_adventure(
     title: String,
     premise: String,
     character_name: String,
+    about: About,
 ) -> Result<i64, AppError> {
-    app.service()?.create(&title, &premise, &character_name)
+    app.service()?.create(&title, &premise, &character_name, about)
 }
 
 #[tauri::command(async)]
 pub fn open_adventure(app: State<'_, App>, id: i64) -> Result<OpenAdventure, AppError> {
     app.service()?.open(id)
-}
-
-#[tauri::command(async)]
-pub fn move_to(app: State<'_, App>, id: i64, x: usize, y: usize) -> Result<PlayerView, AppError> {
-    app.service()?.move_to(id, x, y)
 }
 
 #[tauri::command(async)]

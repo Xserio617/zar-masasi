@@ -31,7 +31,7 @@
     f: ['wood_floor', 'fireplace'], k: ['wood_floor', 'bookshelf'], B: ['wood_floor', 'bed'],
   }
   const cells = [...ROWS.join('')].map((k): Cell => ({ ground: KEY[k][0], object: KEY[k][1] ?? null }))
-  const map: MapView = { name: '', width: ROWS[0].length, height: ROWS.length, cells, player: { x: 0, y: 0 }, people: [], reach: [] }
+  const map: MapView = { name: '', width: ROWS[0].length, height: ROWS.length, cells, player: { x: 0, y: 0 }, people: [] }
 
   let canvas = $state<HTMLCanvasElement>()
   loaded.then((image) => {

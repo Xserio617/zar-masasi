@@ -122,6 +122,12 @@ enum Need {
     Past,
 }
 
+/// Whether failing at it can draw blood. Words, wits and hiding cannot.
+fn endangers_the_body(skill: Skill) -> bool {
+    use Skill::*;
+    matches!(skill, Acrobatics | Athletics | SleightOfHand | Survival)
+}
+
 struct Queued {
     when: When,
     call: ToolCall,
@@ -285,6 +291,12 @@ impl<'a> Deciding<'a> {
             self.lang().pick(tr, "when must be always, success or failure").to_owned()
         })?;
         let call = ToolCall { input: Ok(input), ..call.clone() };
+        let clash = |other: When| other == when || other == When::Always || when == When::Always;
+        if call.name == "damage" && self.effects.iter().any(|e| e.call.name == "damage" && clash(e.when)) {
+            let en = "Damage is already queued, and a turn hurts once at most. This one is left out.";
+            let tr = "Hasar zaten sırada ve bir tur en çok bir kez can yakar. Bu eklenmedi.";
+            return Ok(self.lang().pick(tr, en).to_owned());
+        }
         let needs = self.needs(&call);
         self.shows_bag |= needs.contains(&Need::Bag);
         self.require(needs)?;
@@ -451,6 +463,17 @@ impl<'a> Deciding<'a> {
         }
         match &input.check {
             Some(plan) => {
+                let hurts = self.effects.iter().any(|e| e.when == When::Failure && e.call.name == "damage");
+                if let Some(skill) = plan.skill.filter(|&s| hurts && !endangers_the_body(s)) {
+                    return Err(say!(
+                        lang,
+                        "{} yoklamasında başarısız olmak can yakmaz. `damage` olmadan karar ver; bedeli zaman, yer, \
+                         güven ya da fark edilmek olsun",
+                        "failing at {} does not wound anybody. Decide without damage; let it cost time, a position, \
+                         trust or being noticed",
+                        words::skill(lang, skill)
+                    ));
+                }
                 filled(&plan.success, "success", lang)?;
                 filled(&plan.failure, "failure", lang)?;
                 roll(self.start, plan, self.history.len(), &mut Dice::from_seed(0))?;

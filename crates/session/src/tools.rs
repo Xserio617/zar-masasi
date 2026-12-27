@@ -265,17 +265,27 @@ fn health(c: &Character, lang: Lang) -> String {
     say!(lang, "{name} şimdi {hp}/{max} can, {condition}.", "{name} is now at {hp}/{max} HP, {condition}.")
 }
 
-fn roll_dice(c: &Character, input: &DiceInput, dice: &mut Dice, lang: Lang) -> Result<Vec<u32>, String> {
+/// What one mishap outside a fight may cost at worst: a third of the hit points.
+fn worst_mishap(c: &Character) -> u32 {
+    (c.max_hp / 3).max(4) as u32
+}
+
+fn roll_dice(
+    c: &Character,
+    input: &DiceInput,
+    limit: u32,
+    dice: &mut Dice,
+    lang: Lang,
+) -> Result<Vec<u32>, String> {
     if !(1..=4).contains(&input.count) || ![4, 6, 8, 10, 12].contains(&input.sides) {
         let en = "use 1 to 4 dice with 4, 6, 8, 10 or 12 sides";
         return Err(lang.pick("4, 6, 8, 10 ya da 12 yüzlü 1 ile 4 arası zar kullan", en).to_owned());
     }
-    let limit = 10 * u32::from(c.level);
     if input.count * input.sides > limit {
         return Err(say!(
             lang,
-            "bu seviyede `count` çarpı `sides` en çok {limit} olabilir",
-            "count times sides may be at most {limit} at this level"
+            "bu karakter için `count` çarpı `sides` en çok {limit} olabilir",
+            "count times sides may be at most {limit} for this character"
         ));
     }
     if c.life == Life::Dead {
@@ -298,7 +308,8 @@ pub(crate) fn apply(
     match call.name.as_str() {
         "damage" => {
             let input: DiceInput = parse(input, lang)?;
-            let rolls = roll_dice(&state.character, &input, dice, lang)?;
+            let limit = worst_mishap(&state.character);
+            let rolls = roll_dice(&state.character, &input, limit, dice, lang)?;
             let total = rolls.iter().sum::<u32>() as i32;
             damage(&mut state.character, total).map_err(|e| words::rule_error(lang, e))?;
             let text = say!(lang, "{total} hasar. {}", "{total} damage. {}", health(&state.character, lang));
@@ -306,7 +317,8 @@ pub(crate) fn apply(
         }
         "heal" => {
             let input: DiceInput = parse(input, lang)?;
-            let rolls = roll_dice(&state.character, &input, dice, lang)?;
+            let limit = 10 * u32::from(state.character.level);
+            let rolls = roll_dice(&state.character, &input, limit, dice, lang)?;
             let total = rolls.iter().sum::<u32>() as i32;
             heal(&mut state.character, total).map_err(|e| words::rule_error(lang, e))?;
             let text = say!(

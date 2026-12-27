@@ -31,9 +31,9 @@ fn ai_cannot_supply_a_roll() {
 #[test]
 fn damage_message_reports_new_hp() {
     let mut s = state();
-    let (text, event) = run(&mut s, "damage", json!({"reason":"tuzak","count":2,"sides":4})).unwrap();
+    let (text, event) = run(&mut s, "damage", json!({"reason":"tuzak","count":1,"sides":4})).unwrap();
     let Some(GameEvent::Damage { rolls, total, .. }) = event else { panic!() };
-    assert_eq!(rolls.len(), 2);
+    assert_eq!(rolls.len(), 1);
     assert_eq!(total, rolls.iter().sum::<u32>() as i32);
     assert_eq!(s.character.hp, 12 - total);
     assert!(text.contains(&format!("{}/12", s.character.hp)));
@@ -51,15 +51,25 @@ fn heal_restores_hp() {
 #[test]
 fn dice_outside_limits_refused() {
     let s = state();
-    for tool in ["damage", "heal"] {
+    for (tool, most) in [("damage", 4), ("heal", 10)] {
         for (count, sides) in [(0, 6), (5, 4), (1, 7), (1, 20), (1, 12), (2, 6), (-1, 6)] {
             refused(&s, tool, json!({"reason":"x","count":count,"sides":sides}));
         }
-        run(&mut state(), tool, json!({"reason":"x","count":1,"sides":10})).unwrap();
+        run(&mut state(), tool, json!({"reason":"x","count":1,"sides":most})).unwrap();
     }
+}
+
+/// One mishap may hurt, but not nearly kill.
+#[test]
+fn a_mishap_costs_at_most_a_third_of_the_hit_points() {
+    refused(&state(), "damage", json!({"reason":"x","count":1,"sides":6}));
+    let mut weak = state();
+    weak.character.max_hp = 7;
+    run(&mut weak, "damage", json!({"reason":"x","count":1,"sides":4})).unwrap();
     let mut higher = state();
-    higher.character.level = 5;
-    run(&mut higher, "damage", json!({"reason":"x","count":4,"sides":12})).unwrap();
+    (higher.character.level, higher.character.hp, higher.character.max_hp) = (5, 49, 49);
+    refused(&higher, "damage", json!({"reason":"x","count":3,"sides":6}));
+    run(&mut higher, "damage", json!({"reason":"x","count":2,"sides":8})).unwrap();
 }
 
 #[test]

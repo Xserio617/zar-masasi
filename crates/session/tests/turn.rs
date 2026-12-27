@@ -143,7 +143,7 @@ async fn only_the_rolled_branch_happens() {
     for success in [true, false] {
         let m = Scripted::new(vec![
             calls(vec![read("bag"), read("character")]),
-            calls(vec![gold("success"), hurt("failure"), scene("Avlu"), check("normal")]),
+            calls(vec![gold("success"), hurt("failure"), scene("Avlu"), check_with("athletics")]),
             says("Tamam."),
         ]);
         let (o, live) = play(&state(), "x", seed(success), &m).await;
@@ -327,10 +327,10 @@ async fn an_effect_that_became_impossible_is_reported() {
     let mut s = state();
     (s.character.hp, s.character.max_hp) = (1, 1);
     let heal = act("heal", "always", json!({"reason":"iksir","count":1,"sides":4}));
-    let big = act("damage", "always", json!({"reason":"kaya","count":1,"sides":10}));
+    let big = act("damage", "always", json!({"reason":"kaya","count":1,"sides":4}));
     let m =
         Scripted::new(vec![calls(vec![read("character")]), calls(vec![big, heal, plain()]), says("Tamam.")]);
-    let seed = (0..).find(|s| Dice::from_seed(*s).roll(10) >= 2).unwrap();
+    let seed = (0..).find(|s| Dice::from_seed(*s).roll(4) >= 2).unwrap();
     let o = play(&s, "x", seed, &m).await.0.unwrap();
     assert_eq!(o.state.character.life, Life::Dead);
     assert_eq!(o.events.len(), 1);
@@ -808,5 +808,43 @@ async fn the_program_sets_the_number_to_beat() {
             let GameEvent::Check { request, .. } = &o.events[0] else { panic!("{:?}", o.events) };
             assert_eq!(request.dc, dc, "{difficulty} after {played} turns");
         }
+    }
+}
+
+fn check_with(skill: &str) -> (&'static str, Value) {
+    let mut r = check("normal");
+    r.1["check"]["skill"] = skill.into();
+    r
+}
+
+/// A lie that fails or a noise in the dark costs no blood.
+#[tokio::test]
+async fn failing_with_words_or_wits_does_not_hurt() {
+    for skill in ["deception", "persuasion", "history", "insight", "perception", "stealth"] {
+        let m = Scripted::new(vec![
+            calls(vec![hurt("failure"), check_with(skill)]),
+            calls(vec![check_with(skill)]),
+            says("Tamam."),
+        ]);
+        let o = play(&state(), "x", seed(false), &m).await.0.unwrap();
+        assert_eq!(o.state.character.hp, 12, "{skill}");
+        assert!(results(&m.requests()[1]).iter().any(|r| r.is_error));
+    }
+    for skill in ["athletics", "acrobatics", "survival", "sleight_of_hand"] {
+        let m = Scripted::new(vec![calls(vec![hurt("failure"), check_with(skill)]), says("Tamam.")]);
+        assert!(play(&state(), "x", 1, &m).await.0.is_ok(), "{skill}");
+    }
+}
+
+#[tokio::test]
+async fn a_turn_hurts_once() {
+    for (first, second) in [("always", "always"), ("always", "failure"), ("success", "failure")] {
+        let m = Scripted::new(vec![
+            calls(vec![hurt(first), hurt(second), check_with("athletics")]),
+            says("Tamam."),
+        ]);
+        let o = play(&state(), "x", seed(false), &m).await.0.unwrap();
+        let wounds = o.events.iter().filter(|e| matches!(e, GameEvent::Damage { .. })).count();
+        assert_eq!(wounds, 1, "{first} {second}");
     }
 }

@@ -165,7 +165,7 @@ async fn impossible_moves_do_not_happen() {
 async fn whoever_falls_does_not_walk_on() {
     let mut s = at_house("door").await;
     s.character.hp = 1;
-    let hurt = json!({"reason": "ok", "count": 1, "sides": 10, "when": "always"});
+    let hurt = json!({"reason": "ok", "count": 1, "sides": 4, "when": "always"});
     let mut last = resolve();
     last[0].1["moves"] = json!([{"who": "Ada", "to": "Reis", "when": "always"}]);
     let model =

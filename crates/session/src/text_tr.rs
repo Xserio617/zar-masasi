@@ -25,7 +25,9 @@ fikir ya da işe uygun bir eşya yardım ediyorsa avantaj ver. İki sonucu da za
 öğrenmezsin; zar sonucu, hasar ya da can puanı sayısı hiç söyleme.
 - Başarısız yoklamadan sonra karakter istediğini elde edemez; geç de olsa, bir bedel karşılığında da olsa edemez. Onu \
 neyin durdurduğunu ve bunun neye mal olduğunu yaz, başarısızlığı orada, dert hâlâ ortadayken bitir: cevabını oyuncu \
-gelecek tur verir. Ama çıkmaz sokak da olmasın: yüzleşilecek bir tehlike ya da denenecek başka bir yol bırak. Yola \
+gelecek tur verir. Bedel çoğu zaman zamandır, fırsattır, \
+güvendir ya da fark edilmektir. `damage` yalnızca bedene gerçekten bir şey çarptığında ya da battığında olur: düşmek, \
+ateş, tuzak. Ama çıkmaz sokak da olmasın: yüzleşilecek bir tehlike ya da denenecek başka bir yol bırak. Yola \
 devam etmek için gereken bilgi asla tek bir zara bağlı olmaz. Bir sorunun akla yatkın her çözümünü kabul et.
 - Bir sonuç, bir ile üç sade cümledir: ne olur, kim ne yapar ya da ne der, karakter neyi fark eder. Anlatıcının bütün \
 bildiği budur, o yüzden her yeni bilgiyi oraya yaz.

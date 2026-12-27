@@ -82,18 +82,18 @@ fn effects(lang: Lang) -> Vec<ToolSpec> {
         tool(
             "damage",
             lang.pick(
-                "Oyuncunun karakterine hasar ver. Zarları oyun atar. `count` çarpı `sides`, karakter seviyesinin 10 \
-                 katını aşamaz.",
-                "Hurt the player character. The game rolls the dice. count times sides may not exceed 10 times the \
-                 character's level.",
+                "Oyuncunun karakterini bir kaza yaralasın: düşme, ateş, tuzak gibi. Zarları oyun atar. Çoğunda 1d4 yeter; \
+                 `count` çarpı `sides`, en yüksek canının üçte birini (en az 4) aşamaz.",
+                "A mishap hurts the player character, such as a fall, fire or a trap. The game rolls the dice. 1d4 is enough \
+                 for most; count times sides may not exceed a third of their maximum hit points (at least 4).",
             ),
             dice(),
         ),
         tool(
             "heal",
             lang.pick(
-                "Oyuncunun karakterini iyileştir. Zar sınırları `damage` ile aynıdır.",
-                "Heal the player character. Same dice limits as damage.",
+                "Oyuncunun karakterini iyileştir. `count` çarpı `sides`, seviyesinin 10 katını aşamaz.",
+                "Heal the player character. count times sides may not exceed 10 times their level.",
             ),
             dice(),
         ),

@@ -42,12 +42,18 @@ export interface Usage {
   output_tokens: number
   cached_tokens: number
 }
+export interface Worn {
+  slot: string
+  /** The name on record. */
+  item: string
+}
 export interface Character {
   name: string
   about: About
   species: string
   class: string
   level: number
+  xp: number
   abilities: Record<Ability, number>
   skills: string[]
   hp: number
@@ -56,6 +62,7 @@ export interface Character {
   life: Life
   items: { kind: string; count: number }[]
   story_items: StoryItem[]
+  worn: Worn[]
 }
 export interface Spot {
   x: number
@@ -99,10 +106,14 @@ export interface PlayerView {
   facts: Fact[]
   chapters: Chapter[]
   map: MapView | null
+  /** The way to the next level. Nothing is needed at the highest one. */
+  progress: { have: number; need: number; part: number }
   usage: Usage
 }
 export type CheckEvent = {
   type: 'check'
+  /** Read before the die falls. Missing in old turns. */
+  lead?: string
   reason: string
   request: { ability: Ability; skill: string | null; dc: number; mode: RollMode }
   result: { rolls: number[]; kept: number; modifier: number; total: number; dc: number; success: boolean }
@@ -112,10 +123,13 @@ export type GameEvent =
   | { type: 'damage' | 'heal'; reason: string; rolls: number[]; total: number }
   | { type: 'death_save'; roll: number }
   | { type: 'npc_changed' | 'map_drawn'; name: string }
-  | { type: 'scene_changed'; title: string }
+  | { type: 'scene_changed'; title: string; way?: string; back?: boolean }
   | { type: 'moved'; name: string; path: Spot[] }
   | { type: 'item_gained' | 'item_lost'; item: string; count: number }
   | { type: 'secret_revealed'; text: string }
+  | { type: 'settled'; kind: string; text: string }
+  | { type: 'experience'; amount: number }
+  | { type: 'level_up'; level: number; max_hp: number }
 export interface SavedTurn {
   no: number
   player: string
@@ -135,7 +149,11 @@ export interface PlayedTurn {
   view: PlayerView
   turn: SavedTurn
 }
-export type LiveMessage = { kind: 'text'; text: string } | { kind: 'game'; event: GameEvent }
+export type LiveMessage =
+  | { kind: 'text'; text: string }
+  | { kind: 'game'; event: GameEvent }
+  /** How things stand before the telling begins. */
+  | { kind: 'view'; view: PlayerView }
 
 export class ApiError extends Error {
   constructor(readonly code: string) {
@@ -162,6 +180,8 @@ export const createAdventure = (title: string, premise: string, characterName: s
   call<number>('create_adventure', { title, premise, characterName, about })
 export const openAdventure = (id: number) => call<OpenAdventure>('open_adventure', { id })
 export const editJournal = (id: number, edit: JournalEdit) => call<PlayerView>('edit_journal', { id, edit })
+export const wear = (id: number, item: string, on: boolean) => call<PlayerView>('wear', { id, item, on })
+export const randomName = (gender: Gender) => call<string>('random_name', { gender })
 export function takeTurn(id: number, text: string, onmessage: (m: LiveMessage) => void) {
   const channel = new Channel<LiveMessage>()
   channel.onmessage = onmessage

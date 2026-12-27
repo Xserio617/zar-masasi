@@ -1,20 +1,28 @@
 <script lang="ts">
   import Icon from './Icon.svelte'
   import Token from './Token.svelte'
-  import type { Character, Lang } from './api'
+  import type { Lang, PlayerView } from './api'
   import { t } from './i18n'
   import { DEAD, PLAYER } from './people'
 
-  let { lang, character: c }: { lang: Lang; character: Character } = $props()
+  let { lang, view }: { lang: Lang; view: PlayerView } = $props()
+  const c = $derived(view.character)
+  const way = $derived(view.progress)
+  const text = $derived(t(lang, 'status.xp', { have: way.have, need: way.need }))
   const gold = $derived(c.items.find((i) => i.kind === 'gold')?.count ?? 0)
 </script>
 
 <div class="status" role="group" aria-label={t(lang, 'status.label')}>
   <Token {lang} name={c.name} colour={c.life === 'dead' ? DEAD : PLAYER} you />
   <div class="health">
-    <span class="name">{c.name}</span>
+    <span class="name">{c.name} <small>{t(lang, 'status.level', { level: c.level })}</small></span>
     <span class="count"><b>{c.hp}</b> / {c.max_hp} {t(lang, 'sheet.hp')}</span>
     <div class="bar"><i class={{ low: c.hp * 3 <= c.max_hp }} style:width="{(100 * c.hp) / c.max_hp}%"></i></div>
+    {#if way.need}
+      <div class="bar xp" role="progressbar" aria-label={text} aria-valuenow={way.part} title={text}>
+        <i style:width="{way.part}%"></i>
+      </div>
+    {/if}
   </div>
   <div class="fact"><Icon name="thing_shield" scale={1} /><span><b>{c.ac}</b> {t(lang, 'sheet.ac')}</span></div>
   <div class="fact"><Icon name="gold" scale={1} /><span><b>{gold}</b> {t(lang, 'status.gold')}</span></div>
@@ -55,6 +63,24 @@
   }
   .bar .low {
     background: linear-gradient(#f5a45a 0 2px, #d9622f 2px 6px, #9c3a22 6px);
+  }
+  .xp {
+    height: 8px;
+    margin-top: -6px;
+    background: #2b1d10;
+  }
+  .bar.xp i {
+    background: linear-gradient(#ffe08a 0 1px, #d9ab4a 1px);
+    transition-duration: 1.2s;
+  }
+  @media (width < 1300px) {
+    small {
+      display: none;
+    }
+  }
+  small {
+    color: var(--soft);
+    font: 400 16px/1 var(--sans);
   }
   .fact {
     display: flex;

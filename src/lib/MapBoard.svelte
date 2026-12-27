@@ -158,6 +158,8 @@
   }
   .caption {
     position: absolute;
+    /* In front of the curtain of Arrival.svelte. */
+    z-index: 3;
     bottom: -20px;
     max-width: 90%;
     padding: 0 10px 2px;

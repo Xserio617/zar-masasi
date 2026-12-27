@@ -1,19 +1,22 @@
 <script lang="ts">
   import Bag from './Bag.svelte'
   import Token from './Token.svelte'
-  import type { Ability, JournalEdit, Lang, PlayerView } from './api'
+  import type { Ability, GameEvent, JournalEdit, Lang, PlayerView } from './api'
   import { label, t } from './i18n'
   import { DEAD, colourOf } from './people'
 
   interface Props {
     lang: Lang
     view: PlayerView
+    /** What happened in the last turn. */
+    events: GameEvent[]
     busy: boolean
     /** Resolves to whether the change was saved. */
     onedit: (edit: JournalEdit) => Promise<boolean>
+    onwear: (item: string, on: boolean) => Promise<boolean>
   }
   type Entry = { target: 'fact'; id: number } | { target: 'chapter'; last_turn: number }
-  let { lang, view, busy, onedit }: Props = $props()
+  let { lang, view, events, busy, onedit, onwear }: Props = $props()
 
   const TABS = ['bag', 'character', 'people', 'journal'] as const
   const ABILITIES: Ability[] = ['str', 'dex', 'con', 'int', 'wis', 'cha']
@@ -94,7 +97,7 @@
 </div>
 <div class={['panel', { bare: tab === 'bag' }]} id="panel" role="tabpanel" aria-labelledby="tab-{tab}">
   {#if tab === 'bag'}
-    <Bag {lang} character={c} />
+    <Bag {lang} character={c} {events} {busy} {onwear} />
   {:else if tab === 'character'}
     <h2>{c.name}</h2>
     <p>{[t(lang, 'sheet.class', { level: c.level }), ...who].join(', ')}</p>

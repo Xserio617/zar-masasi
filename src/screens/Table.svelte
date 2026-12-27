@@ -1,10 +1,13 @@
 <script lang="ts">
   import { onDestroy, tick } from 'svelte'
+  import Arrival from '../lib/Arrival.svelte'
   import Events from '../lib/Events.svelte'
   import RollDialog from '../lib/RollDialog.svelte'
+  import Feat, { type Deed, deedOf } from '../lib/Feat.svelte'
   import Prose from '../lib/Prose.svelte'
   import Tokens from '../lib/Tokens.svelte'
   import MapBoard from '../lib/MapBoard.svelte'
+  import Speech from '../lib/Speech.svelte'
   import Status from '../lib/Status.svelte'
   import Sheet from '../lib/Sheet.svelte'
   import {
@@ -17,8 +20,10 @@
     editJournal,
     openAdventure,
     takeTurn,
+    wear,
   } from '../lib/api'
   import { type Key, label, t } from '../lib/i18n'
+  import { passages } from '../lib/marks'
   import { PACE, still } from '../lib/motion'
 
   let { lang, id, onhome }: { lang: Lang; id: number; onhome: () => void } = $props()
@@ -42,14 +47,18 @@
   let failed = $state(false)
   /** The die waits for the player; everything after it waits as well. */
   let rolling = $state.raw<{ event: Extract<GameEvent, { type: 'check' | 'death_save' }>; done: () => void }>()
+  /** The curtain over the map while the place changes. */
+  let arrival = $state<{ title: string; back: boolean; open: boolean }>()
+  let deed = $state.raw<Deed>()
   let log = $state<HTMLElement>()
   let box = $state<HTMLTextAreaElement>()
 
   const life = $derived(view?.character.life)
   const over = $derived(life === 'dead' && !live)
+  const names = $derived([...(view?.npcs ?? []), ...(view?.map?.people ?? [])].map((p) => p.name))
   // A new map comes with everyone in place, so only steps on this one are shown.
   const moves = $derived(
-    live && !live.events.some((e) => e.type === 'map_drawn') ? live.events.filter((e) => e.type === 'moved') : [],
+    live && !live.events.some((e) => e.type === 'map_drawn' || (e.type === 'scene_changed' && e.back)) ? live.events.filter((e) => e.type === 'moved') : [],
   )
   const fresh = $derived(!turns.length && !live && !text && !failed)
 
@@ -94,12 +103,33 @@
     let told = Promise.resolve()
     /** When everyone will have arrived. */
     let walked = 0
+    /** The table changes while the story goes on. */
+    let staged = Promise.resolve()
+    const wait = (ms: number) => new Promise((r) => setTimeout(r, still ? 0 : ms))
+    async function stage(next: PlayerView) {
+      const place = now.events.findLast((e) => e.type === 'scene_changed')
+      deed = deedOf(now.events)
+      // The new map would cut a walk short.
+      if (moves.length) await wait(walked - performance.now())
+      if (place && !still && !failed) {
+        arrival = { title: place.title, back: !!place.back, open: false }
+        await wait(1100)
+      }
+      if (failed) return
+      view = next
+      if (!arrival) return
+      await wait(1500)
+      arrival.open = true
+      await wait(700)
+      arrival = undefined
+    }
     try {
       const done = await takeTurn(id, input, (m) => {
         told = told.then(async () => {
           if (m.kind === 'game' && (m.event.type === 'check' || m.event.type === 'death_save')) await roll(m.event)
           if (failed) return
-          if (m.kind === 'text') now.narration += m.text
+          if (m.kind === 'view') staged = stage(m.view)
+          else if (m.kind === 'text') now.narration += m.text
           else now.events.push(m.event)
           if (m.kind === 'game' && m.event.type === 'moved')
             walked = Math.max(walked, performance.now()) + m.event.path.length * PACE
@@ -107,8 +137,7 @@
         })
       })
       await told
-      // The new map would cut a walk short.
-      await new Promise((r) => setTimeout(r, still || !moves.length ? 0 : walked - performance.now()))
+      await staged
       view = done.view
       turns = [...turns, done.turn]
       text = ''
@@ -116,6 +145,7 @@
       error = codeOf(e)
       failed = true
       rolling?.done()
+      arrival = deed = undefined
       text = input
       // What the failed turn took is counted as well.
       live = undefined
@@ -146,16 +176,19 @@
   }
 
   /** Resolves to whether the change was saved. */
-  async function edit(change: JournalEdit) {
+  async function change(saved: Promise<PlayerView>) {
     error = ''
     try {
-      view = await editJournal(id, change)
+      view = await saved
       return true
     } catch (e) {
       error = codeOf(e)
       return false
     }
   }
+
+  const edit = (entry: JournalEdit) => change(editJournal(id, entry))
+  const dress = (item: string, on: boolean) => change(wear(id, item, on))
 
   function key(e: KeyboardEvent) {
     if (e.key !== 'Enter' || e.shiftKey || e.isComposing) return
@@ -169,16 +202,15 @@
 </script>
 
 {#snippet passage(p: Live, now = false)}
-  {#each p.events as e}
-    {#if e.type === 'scene_changed'}<h2>{e.title}</h2>{/if}
-  {/each}
   <p class="you"><Prose text={p.player} /></p>
   <Events {lang} events={p.events} things={view?.character.story_items ?? []} />
-  {#each p.narration.split(/\n\s*\n/).filter((s) => s.trim()) as part}<p class="told"><Prose
-        text={part}
+  {#each passages(p.narration, names, now) as part}{#if part.speaker}<Speech
+        {lang}
+        speaker={part.speaker}
+        text={part.text}
         events={p.events}
         live={now}
-      /></p>{/each}
+      />{:else}<p class="told"><Prose text={part.text} events={p.events} live={now} /></p>{/if}{/each}
 {/snippet}
 
 {#if !view}
@@ -192,6 +224,7 @@
   {#if rolling}<RollDialog {lang} event={rolling.event} ondone={rolling.done} />{/if}
   <div class="table" inert={!!rolling}>
     <main>
+      {#if deed}<Feat {lang} {deed} ondone={() => (deed = undefined)} />{/if}
       {#if !over}<nav><button onclick={onhome}>{t(lang, 'table.home')}</button></nav>{/if}
       <div class="story" role="log" aria-busy={!!live} bind:this={log}>
         {#each turns as turn (turn.no)}{@render passage(turn)}{/each}
@@ -251,9 +284,10 @@
       {:else}
         <p class="nomap">{t(lang, 'map.none')}</p>
       {/if}
+      {#if arrival}<Arrival {lang} {...arrival} />{/if}
       </div>
-      <Status {lang} character={view.character} />
-      <Sheet {lang} {view} busy={!!live} onedit={edit} />
+      <Status {lang} {view} />
+      <Sheet {lang} {view} events={(live ?? turns.at(-1))?.events ?? []} busy={!!live} onedit={edit} onwear={dress} />
     </aside>
   </div>
 {/if}
@@ -271,6 +305,7 @@
     height: 100%;
   }
   main {
+    position: relative;
     /* On a wide screen the text stays readable and in the middle. */
     --side: max(40px, (100% - 760px) / 2);
   }
@@ -285,6 +320,7 @@
     background: var(--deep);
   }
   .place {
+    position: relative;
     margin: 10px 10px 8px;
     border: 14px solid;
     border-image: url('../assets/ui/rim.png') 7 / 14px;
@@ -315,11 +351,6 @@
   }
   .story > :global(*) {
     max-width: 64ch;
-  }
-  h2 {
-    margin: 28px 0 14px;
-    font-size: 34px;
-    font-weight: 800;
   }
   .told {
     white-space: pre-line;

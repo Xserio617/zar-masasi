@@ -86,6 +86,7 @@
 
 <div class="veil">
   <div class="roll" role="dialog" aria-modal="true" aria-labelledby="roll-title" aria-describedby="roll-about">
+    {#if event.type === 'check' && event.lead}<p class="lead">{event.lead}</p>{/if}
     <h2 id="roll-title">{title}</h2>
     <p id="roll-about">{about}</p>
     <canvas bind:this={canvas} width={W} height={H} aria-hidden="true"></canvas>
@@ -124,6 +125,13 @@
   p {
     color: var(--soft);
     font-size: 20px;
+  }
+  .lead {
+    max-width: 34ch;
+    margin-bottom: 14px;
+    color: var(--bone);
+    font: 500 26px/1.35 var(--serif);
+    text-wrap: balance;
   }
   canvas {
     width: min(1100px, 100vw);

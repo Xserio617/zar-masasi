@@ -1,8 +1,8 @@
 import { expect, test } from 'vitest'
 import type { GameEvent } from '../../src/lib/api'
-import { marks } from '../../src/lib/marks'
+import { marks, passages } from '../../src/lib/marks'
 
-const moved: GameEvent = { type: 'scene_changed', title: 'Kuyu' }
+const moved: GameEvent = { type: 'scene_changed', title: 'Kuyu', way: '', back: false }
 const hurt: GameEvent = { type: 'damage', reason: 'ok', rolls: [3], total: 3 }
 const short = (text: string, events: GameEvent[] = [], live = false) =>
   marks(text, events, live).map((p) => `${p.kind}:${p.text}`)
@@ -39,4 +39,31 @@ test('an open mark counts while the text is still arriving', () => {
 
 test('marks inside another one leave no signs behind', () => {
   expect(short('"Dur *hemen* burada"')).toEqual(['speech:"Dur hemen burada"'])
+})
+
+const said = (text: string, names: string[] = [], live = false) =>
+  passages(text, names, live).map((p) => `${p.speaker ?? '-'}|${p.text}`)
+
+test('whoever speaks is taken from the start of the paragraph', () => {
+  expect(said('Sis var.\n\nGarric: *Eğilir.* "Sus."\nMirena: "Neden?"\n\nRüzgâr eser.', ['Garric', 'Mirena'])).toEqual([
+    '-|Sis var.',
+    'Garric|*Eğilir.* "Sus."',
+    'Mirena|"Neden?"',
+    '-|Rüzgâr eser.',
+  ])
+})
+
+test('a short name stands for the one on record', () => {
+  expect(said('Mirena: "Neden?"', ['Mirena Ashford'])).toEqual(['Mirena Ashford|"Neden?"'])
+  expect(said('Yaşlı kadın: "Neden?"')).toEqual(['Yaşlı kadın|"Neden?"'])
+})
+
+test('a colon alone makes nobody speak', () => {
+  expect(said('Kapıdaki eski tabelada şu yazıyor: "Kapalı."')).toEqual(['-|Kapıdaki eski tabelada şu yazıyor: "Kapalı."'])
+  expect(said('Garric: üç gemi, iki kayıkçı.', ['Garric'])).toEqual(['-|Garric: üç gemi, iki kayıkçı.'])
+})
+
+test('the name counts while the words are still arriving', () => {
+  expect(said('Garric:', ['Garric'], true)).toEqual(['Garric|'])
+  expect(said('Garric: "Su', ['Garric'], true)).toEqual(['Garric|"Su'])
 })

@@ -19,7 +19,7 @@ test('an empty list invites to start', async () => {
 
 test('lists adventures and opens one', async () => {
   const { onopen } = open({
-    list_adventures: () => [{ id: 7, title: 'Sisli Liman', character: 'Işıl', turns: 3, updated_at: 0 }],
+    list_adventures: () => [{ id: 7, title: 'Sisli Liman', character: 'Brynora', turns: 3, updated_at: 0 }],
   })
   await fireEvent.click(await screen.findByRole('button', { name: /Sisli Liman/ }))
   expect(onopen).toHaveBeenCalledWith(7)
@@ -52,7 +52,7 @@ test('starts with setup, or with the list once set up', async () => {
   unmount()
   backend({
     get_setup: () => ({ settings, hasKey: true }),
-    list_adventures: () => [{ id: 7, title: 'Sis', character: 'Işıl', turns: 0, updated_at: 0 }],
+    list_adventures: () => [{ id: 7, title: 'Sis', character: 'Brynora', turns: 0, updated_at: 0 }],
     open_adventure: () => ({ view: view(), turns: [], pendingText: null }),
   })
   render(App)
@@ -75,4 +75,13 @@ test('says who the character is', async () => {
   await fireEvent.click(screen.getByRole('button', { name: 'Maceraya gir' }))
   await waitFor(() => expect(onopen).toHaveBeenCalled())
   expect(calls.at(-1)!.args.about).toEqual({ gender: 'woman', age: 34, personality: 'Alaycı', past: 'Kardeşi kayıp' })
+})
+
+test('the program can name the character', async () => {
+  const { calls } = open({ list_adventures: () => [], random_name: () => 'Brynora' })
+  await fireEvent.click(await screen.findByRole('button', { name: 'Yeni macera' }))
+  await fireEvent.change(screen.getByLabelText('Cinsiyeti'), { target: { value: 'woman' } })
+  await fireEvent.click(screen.getByRole('button', { name: 'Rastgele isim' }))
+  await waitFor(() => expect((screen.getByLabelText('Karakterinin adı') as HTMLInputElement).value).toBe('Brynora'))
+  expect(calls.at(-1)).toMatchObject({ cmd: 'random_name', args: { gender: 'woman' } })
 })

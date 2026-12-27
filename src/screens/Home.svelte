@@ -2,7 +2,7 @@
   import Diorama from '../lib/Diorama.svelte'
   import Token from '../lib/Token.svelte'
   import { PLAYER } from '../lib/people'
-  import { type AdventureInfo, type Gender, type Lang, codeOf, createAdventure, listAdventures } from '../lib/api'
+  import { type AdventureInfo, type Gender, type Lang, codeOf, createAdventure, listAdventures, randomName } from '../lib/api'
   import { label, t } from '../lib/i18n'
 
   interface Props {
@@ -58,7 +58,12 @@
       <label class="field">{t(lang, 'home.name')}<input bind:value={title} required maxlength="80" /></label>
       <div class="field">
         <label for="name">{t(lang, 'home.character')}</label>
-        <input id="name" bind:value={name} required maxlength="40" />
+        <div class="named">
+          <input id="name" bind:value={name} required maxlength="40" />
+          <button class="btn quiet" type="button" onclick={() => randomName(gender).then((n) => (name = n), fail)}
+            >{t(lang, 'home.random')}</button
+          >
+        </div>
         <small>{t(lang, 'home.characterHint')}</small>
       </div>
       <div class="pair">
@@ -112,6 +117,13 @@
     display: grid;
     grid-template-columns: minmax(0, 1fr) clamp(300px, 41vw, 760px);
     height: 100%;
+  }
+  .named {
+    display: flex;
+    gap: 10px;
+  }
+  .named .btn {
+    flex: none;
   }
   aside {
     position: relative;

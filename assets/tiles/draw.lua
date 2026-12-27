@@ -817,6 +817,26 @@ icon("ui:heart", function()
   rect(8, 8, 3, 2, R.red[6]); px(7, 10, R.red[6])
 end)
 
+icon("ui:laurel", function()
+  for k = 0, 1 do
+    local side = k == 0 and -1 or 1
+    for i = 0, 7 do
+      local t = .35 + i * .3
+      local x, y = 16 + side * 10.5 * sin(t), 17 + 10.5 * math.cos(t)
+      ball(x + side * 1.4, y, 2.6, 1.9, R.leaf, .35, 1); ball(x - side * 1.6, y - 1, 1.8, 1.5, R.leaf, .2, .8)
+    end
+  end
+  line(9, 16, 14, 21, R.brass[5], 3); line(14, 21, 23, 11, R.brass[5], 3); line(9, 18, 14, 23, R.brass[3]); line(15, 23, 24, 13, R.brass[3])
+end)
+icon("ui:star", function()
+  for y = 0, 31 do for x = 0, 31 do
+    local dx, dy = x + .5 - 16, y + .5 - 17
+    local a, d = math.atan(dx, -dy), math.sqrt(dx * dx + dy * dy)
+    local u = abs(((a / (2 * pi) * 5 + .5) % 1) - .5) * 2
+    if d <= 14 - u * 8 then px(x, y, tone(R.brass, .85 - (dx + dy) * .02 - u * .12, x, y, .3)) end
+  end end
+end)
+
 -- Bag: pictures the DM picks for story items ---------------------------
 
 icon("thing_bundle", function()
@@ -1009,3 +1029,94 @@ piece("cloth", 64, function(n)
     if (x + y) % 4 == 0 and r < 60 then px(x, y, 0x122b22) elseif (x - y) % 4 == 0 and r < 40 then px(x, y, 0x0e231c) elseif r < 3 then px(x, y, 0x16342a) end
   end end
 end)
+
+-- The hero in the bag -----------------------------------------------------
+-- One picture 48 wide and 64 high for the body and for each thing that shows on it, side by side. The order is the
+-- one in src/lib/Hero.svelte. The right hand is on the left of the picture.
+
+local LAYERS = {}
+local function layer(draw) LAYERS[#LAYERS + 1] = draw end
+local SKIN = { 0x5a3324, 0x8a5538, 0xb67a52, 0xd49a6c, 0xe9bd8f, 0xf7dcb5 }
+local function limb(x0, y0, x1, y1, r0, r1, ramp, lo, hi)
+  local n = max(abs(x1 - x0), abs(y1 - y0))
+  for i = 0, n do local k = i / n; ball(x0 + (x1 - x0) * k, y0 + (y1 - y0) * k, r0 + (r1 - r0) * k, r0 + (r1 - r0) * k, ramp, lo, hi) end
+end
+--- Rows of a body, each from one x to another, shaded from the left.
+local function shape(rows, ramp, v, slope)
+  for _, r in ipairs(rows) do for y = r[1], r[2] do for x = r[3], r[4] do
+    px(x, y, tone(ramp, v - (x - r[3]) / max(1, r[4] - r[3]) * slope - (y - rows[1][1]) * .004, x, y, .3))
+  end end end
+end
+
+layer(function() -- a cloak, behind everything
+  for y = 21, 57 do local w = 8 + (y - 21) * .27 + (y < 24 and y - 23 or 0); for x = floor(24 - w), floor(23 + w) do px(x, y, tone(R.leaf, .5 - abs(x - 20) * .012 + sin(x * 1.1) * .1, x, y, .3)) end end
+  outline()
+end)
+layer(function() -- a pack, behind the body
+  shape({ { 20, 21, 14, 33 }, { 22, 39, 12, 35 } }, R.wood, .7, .4); shape({ { 15, 19, 12, 35 } }, R.leaf, .8, .5); rect(16, 15, 2, 5, R.leaf[2]); rect(30, 15, 2, 5, R.leaf[2]); outline()
+end)
+layer(function() -- body, in a linen shirt
+  limb(20.5, 41, 19, 57, 3.6, 2.8, R.earth, .1, .75); limb(27.5, 41, 29, 57, 3.6, 2.8, R.earth, .05, .65)
+  shape({ { 52, 58, 15, 21 }, { 59, 61, 13, 21 } }, R.wood, .72, .4); shape({ { 52, 58, 27, 33 }, { 59, 61, 27, 35 } }, R.wood, .62, .4); rect(15, 52, 7, 1, R.wood[6]); rect(27, 52, 7, 1, R.wood[5])
+  limb(15, 26, 12, 38, 3.2, 2.3, R.cloth, .3, .95); limb(33, 26, 36, 38, 3.2, 2.3, R.cloth, .15, .8)
+  ball(11.5, 41, 2.6, 2.6, SKIN, .3, 1); ball(36.5, 41, 2.6, 2.6, SKIN, .2, .9)
+  shape({ { 22, 22, 17, 30 }, { 23, 24, 15, 32 }, { 25, 33, 16, 31 }, { 34, 42, 17, 30 } }, R.cloth, .85, .45)
+  rect(21, 19, 6, 4, SKIN[3]); rect(22, 23, 4, 1, SKIN[4]); rect(23, 24, 2, 2, SKIN[3]); line(23, 26, 23, 30, R.cloth[2]); px(22, 27, R.cloth[1]); px(24, 29, R.cloth[1])
+  rect(17, 37, 14, 3, R.wood[3]); rect(17, 37, 14, 1, R.wood[5]); box(22, 36, 4, 5, R.brass, 4)
+  ball(24, 13, 6.6, 7.4, SKIN, .3, 1)
+  for y = 4, 16 do for x = 16, 31 do
+    local dx, dy = (x + .5 - 24) / 7.8, (y + .5 - 11.5) / 8
+    if dx * dx + dy * dy <= 1 and (y < 9 - (x - 19) * .12 or x < 18 or x > 29) then px(x, y, tone(R.earth, .55 - (x - 16) * .016 - (y - 4) * .012, x, y, .5)) end
+  end end
+  rect(20, 12, 2, 1, INK); rect(26, 12, 2, 1, INK); px(21, 13, 0x25596f); px(26, 13, 0x25596f); rect(20, 13, 1, 1, R.snow[6]); rect(27, 13, 1, 1, R.snow[6]); px(24, 15, SKIN[2]); rect(22, 17, 4, 1, SKIN[2])
+  outline()
+end)
+layer(function() -- chain mail
+  local function mail(y0, y1, l, r) for y = y0, y1 do for x = l, r do
+    local ringed = (x + y % 2 * 2) % 4
+    px(x, y, tone(R.iron, .68 - (x - 14) * .016 + ((ringed == 0 and y % 2 == 0) and -.32 or ringed == 1 and .2 or 0), x, y, .1))
+  end end end
+  mail(22, 22, 17, 30); mail(23, 24, 14, 33); mail(25, 31, 12, 35); mail(32, 47, 16, 31)
+  for y = 27, 31 do px(16, y, INK); px(31, y, INK) end
+  rect(12, 31, 4, 1, R.brass[3]); rect(32, 31, 4, 1, R.brass[3]); for x = 16, 31, 3 do clear(x, 47) end; rect(21, 22, 6, 2, INK); rect(23, 42, 2, 6, INK)
+  rect(16, 37, 16, 3, R.wood[3]); rect(16, 37, 16, 1, R.wood[5]); box(22, 36, 4, 5, R.brass, 4); outline()
+end)
+layer(function() for i = 0, 10 do px(16 + i * .35, 23 + i, R.wood[4]); px(17 + i * .35, 23 + i, R.wood[2]); px(31 - i * .35, 23 + i, R.wood[4]); px(30 - i * .35, 23 + i, R.wood[2]) end end) -- straps
+layer(function() rect(17, 22, 14, 2, R.leaf[4]); rect(17, 22, 14, 1, R.leaf[5]); ball(24, 24, 2.4, 2.4, R.brass, .4, 1); outline() end) -- clasp of the cloak
+layer(function() line(20, 23, 24, 30, R.brass[4]); line(28, 23, 24, 30, R.brass[3]); ball(24.5, 31.5, 2.6, 2.6, R.sea, .4, 1); px(23, 30, R.sea[6]); end) -- an amulet
+layer(function() box(28, 40, 6, 7, R.wood, 4); rect(28, 42, 6, 1, R.wood[2]); px(31, 43, R.brass[5]); outline() end) -- something on the belt
+layer(function() -- a mask
+  for y = 9, 16 do for x = 17, 30 do local dx, dy = (x + .5 - 24) / 7.2, (y + .5 - 11.5) / 5; if dx * dx + dy * dy <= 1 then px(x, y, tone(R.paper, .92 - (x - 17) * .03, x, y, .3)) end end end
+  rect(19, 12, 3, 2, INK); rect(26, 12, 3, 2, INK); rect(23, 8, 2, 4, R.red[4]); outline()
+end)
+layer(function() -- a greatsword, held in front with its point up
+  for y = 1, 36 do local w = y < 4 and y - 1 or 3; rect(11 - w // 2, y, w, 1, R.iron[5]); px(11 - w // 2, y, R.iron[6]); if w == 3 then px(12, y, R.iron[3]) end end
+  px(11, 1, R.iron[6]); box(6, 36, 11, 3, R.brass, 4); rect(10, 39, 3, 9, R.red[3]); rect(10, 39, 1, 9, R.red[5]); ball(11.5, 49, 2.2, 2.2, R.brass, .3, 1); outline()
+  ball(11.5, 42, 2.8, 2.2, SKIN, .3, 1)
+end)
+layer(function() -- a flail
+  rect(10, 26, 3, 22, R.wood[3]); rect(10, 26, 1, 22, R.wood[5]); box(9, 24, 5, 3, R.iron, 4); for i = 0, 2 do px(10 - i, 22 - i, R.iron[5]); px(9 - i, 23 - i, R.iron[3]) end
+  for _, p in ipairs { { 6, 10 }, { 6, 21 }, { .8, 15.5 }, { 11.4, 15.5 } } do ball(p[1], p[2], 1.3, 1.3, R.iron, .5, 1) end; ball(6, 15.5, 4.4, 4.4, R.iron, .1, 1); outline(); ball(11.5, 42, 2.8, 2.2, SKIN, .3, 1)
+end)
+layer(function() -- a javelin
+  rect(10, 8, 2, 52, R.wood[4]); rect(10, 8, 1, 52, R.wood[6]); for y = 1, 8 do local w = min(y, 9 - y, 3); rect(11 - w, y, w * 2, 1, R.iron[4]); rect(11 - w, y, w, 1, R.iron[6]) end
+  rect(9, 9, 4, 2, R.red[4]); outline(); ball(11.5, 42, 2.8, 2.2, SKIN, .3, 1)
+end)
+layer(function() -- a dagger
+  for y = 26, 37 do local w = y < 28 and 1 or 3; rect(11, y, w, 1, R.iron[5]); px(11, y, R.iron[6]) end; box(8, 37, 8, 2, R.brass, 4); rect(11, 39, 2, 7, R.wood[3]); outline(); ball(11.5, 42, 2.8, 2.2, SKIN, .3, 1)
+end)
+layer(function() -- a shield
+  for y = 27, 50 do local w = y < 38 and 8 or 8 - ((y - 38) / 12.5) ^ 2 * 8; for x = floor(37 - w), floor(36 + w) do px(x, y, tone((x < 37) == (y < 37) and R.red or R.sea, .66 - (x - 29) * .014, x, y, .3)) end end
+  rect(29, 27, 16, 1, R.brass[5]); rect(36, 27, 2, 22, R.brass[4]); rect(30, 36, 14, 2, R.brass[4]); ball(37, 37, 3, 3, R.brass, .3, 1); outline()
+end)
+layer(function() rect(35, 30, 3, 17, R.wood[3]); rect(35, 30, 1, 17, R.wood[5]); box(34, 27, 5, 4, R.iron, 3); outline(); flame(36.5, 27, 9, 15); ball(36.5, 42, 2.8, 2.2, SKIN, .3, 1) end) -- a torch
+layer(function() rect(35, 42, 3, 1, R.brass[5]); px(36, 41, R.red[5]) end) -- a ring
+
+T, H, oy = 48, 64, 0
+local hero = Sprite(T * #LAYERS, H, ColorMode.RGB)
+img = Image(hero.spec)
+math.randomseed(5)
+for i, draw in ipairs(LAYERS) do ox = (i - 1) * T; draw() end
+hero.cels[1].image = img
+hero:saveCopyAs("src/assets/hero.png")
+hero:close()

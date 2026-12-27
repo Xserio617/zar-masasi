@@ -55,3 +55,28 @@ export function marks(text: string, events: GameEvent[], live = false): Part[] {
   }
   return parts
 }
+
+export interface Passage {
+  /** Whoever speaks in it. */
+  speaker?: string
+  text: string
+}
+const NAMED = /^([^\s"“«*()[\]:.,][^\n"“«*()[\]:.,]{0,39}):[^\S\n]*(?=(["“«*(])|$)/
+const fold = (text: string) => text.replace(/[ıİI]/g, 'i').toLowerCase()
+
+/**
+ * Splits a telling into paragraphs and finds out who speaks. The DM puts the
+ * name in front, as in a play. Without a known name only a short one counts,
+ * otherwise a sign that is read out would speak.
+ */
+export function passages(text: string, names: string[], live = false): Passage[] {
+  const lines = text.split(/\n\s*\n|\n(?=[^\n":]{1,40}:[^\S\n]*["“«*(])/).filter((s) => s.trim())
+  return lines.map((line, i) => {
+    const m = NAMED.exec(line.trim())
+    if (!m || (!m[2] && !(live && i === lines.length - 1))) return { text: line }
+    const said = fold(m[1].trim())
+    const known = names.find((n) => fold(n) === said) ?? names.find((n) => fold(n).split(' ').includes(said))
+    if (!known && (!m[2] || said.split(/\s+/).length > 2)) return { text: line }
+    return { speaker: known ?? m[1].trim(), text: line.trim().slice(m[0].length) }
+  })
+}

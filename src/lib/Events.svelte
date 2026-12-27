@@ -1,6 +1,7 @@
 <script lang="ts">
   import Icon from './Icon.svelte'
   import type { CheckEvent, GameEvent, Lang, StoryItem } from './api'
+  import { iconOf } from './gear'
   import { label, t } from './i18n'
 
   interface Props {
@@ -23,10 +24,7 @@
     const name = label(lang, 'tile', e.item)
     return e.count > 1 ? `${e.count} ${name}` : name
   }
-  function picture(item: string) {
-    const own = things.find((s) => s.name === item)
-    return own ? `thing_${own.icon}` : item
-  }
+  const note = (item: string) => things.find((s) => s.name === item)?.note
 </script>
 
 {#snippet tray(die: number, title: string, note: string, result: 'good' | 'bad')}
@@ -44,7 +42,11 @@
 {/snippet}
 
 {#each events as e}
-  {#if e.type === 'check'}
+  {#if e.type === 'scene_changed'}
+    {#if e.way}<p>{e.way}</p>{/if}
+    <h2>{e.title}</h2>
+  {:else if e.type === 'check'}
+    {#if e.lead}<p>{e.lead}</p>{/if}
     {@render tray(
       e.result.kept,
       roll(e),
@@ -58,8 +60,27 @@
       <Icon name={e.type === 'heal' ? 'thing_herb' : 'ui:heart'} scale={1} />
       <span><b>{t(lang, `roll.${e.type}`, { total: e.total })}</b> ({e.rolls.join(' + ')}). {e.reason}</span>
     </p>
-  {:else if e.type === 'item_gained' || e.type === 'item_lost'}
-    <p class="note"><Icon name={picture(e.item)} scale={1} /><span><b>{t(lang, `table.${e.type}`)}</b> {thing(e)}</span></p>
+  {:else if e.type === 'item_gained'}
+    <div class="gift">
+      <span class="slot"><Icon name={iconOf(e.item, things)} /></span>
+      <div>{t(lang, 'table.item_gained')} <strong>{thing(e)}</strong>{note(e.item) ?? ''}</div>
+    </div>
+  {:else if e.type === 'item_lost'}
+    <p class="note"><Icon name={iconOf(e.item, things)} scale={1} /><span><b>{t(lang, 'table.item_lost')}</b> {thing(e)}</span></p>
+  {:else if e.type === 'settled' && e.kind === 'quest'}
+    <div class="gift done">
+      <Icon name="ui:laurel" />
+      <div>{t(lang, 'feat.quest')} <strong>{e.text}</strong></div>
+    </div>
+  {:else if e.type === 'settled'}
+    <p class="note"><Icon name="ui:laurel" scale={1} /><span><b>{t(lang, 'table.settled')}</b> {e.text}</span></p>
+  {:else if e.type === 'experience'}
+    <p class="xp">{t(lang, 'table.xp', { amount: e.amount })}</p>
+  {:else if e.type === 'level_up'}
+    <div class="gift done">
+      <Icon name="ui:star" />
+      <div>{t(lang, 'feat.level')} <strong>{t(lang, 'feat.reached', { level: e.level, max_hp: e.max_hp })}</strong></div>
+    </div>
   {:else if e.type === 'secret_revealed'}
     <p class="note"><Icon name="thing_scroll" scale={1} /><span><b>{t(lang, 'table.learned')}</b> {e.text}</span></p>
   {/if}
@@ -123,6 +144,45 @@
     font: 800 17px var(--serif);
     font-variant-numeric: lining-nums;
     text-anchor: middle;
+  }
+  h2 {
+    margin: 30px 0 18px;
+    padding-top: 22px;
+    border-top: 2px solid var(--line);
+    font-size: 34px;
+    font-weight: 800;
+  }
+  .gift {
+    display: flex;
+    align-items: center;
+    gap: 16px;
+    margin: 16px 0;
+    font: 18px/1.35 var(--sans);
+    overflow-wrap: anywhere;
+  }
+  .slot {
+    display: grid;
+    flex: none;
+    place-items: center;
+    width: 72px;
+    height: 72px;
+    border: 10px solid;
+    border-image: url('../assets/ui/slot-on.png') 5 fill / 10px;
+    image-rendering: pixelated;
+  }
+  .slot > :global(i) {
+    margin: -6px;
+  }
+  .done {
+    color: var(--brass);
+  }
+  .done strong {
+    color: var(--bone);
+  }
+  .xp {
+    margin: 10px 0;
+    color: var(--brass);
+    font: 700 17px/1.3 var(--sans);
   }
   .note {
     display: flex;

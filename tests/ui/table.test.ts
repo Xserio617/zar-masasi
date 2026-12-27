@@ -8,7 +8,7 @@ const saved = (change = {}) => ({ view: view(), turns: [turn()], pendingText: nu
 async function open(handlers: Handlers, adventure: object = saved()) {
   const b = backend({ open_adventure: () => adventure, ...handlers })
   const r = render(Table, { lang: 'tr', id: 7, onhome: () => {} })
-  await screen.findByText('Işıl', { exact: false, selector: 'h2' }).catch(() => {})
+  await screen.findByText('Brynora', { exact: false, selector: 'h2' }).catch(() => {})
   await screen.findByLabelText('Ne yapıyorsun?').catch(() => {})
   return { ...b, ...r }
 }
@@ -31,6 +31,7 @@ function pending() {
 }
 const check = (mode: 'normal' | 'advantage', rolls: number[]): GameEvent => ({
   type: 'check',
+  lead: 'Nefesini tutuyorsun.',
   reason: 'Kapıyı dinlemek',
   request: { ability: 'wis', skill: 'perception', dc: 12, mode },
   result: { rolls, kept: 14, modifier: 3, total: 17, dc: 12, success: true },
@@ -138,9 +139,9 @@ test('hints fill the box without sending', async () => {
 test('bag, people and journal are under the map', async () => {
   await open({})
   const panel = () => screen.getByRole('tabpanel').textContent!
-  expect(panel()).toContain('Cirit')
+  expect(screen.getByRole('button', { name: /Cirit/ })).toBeTruthy()
   await fireEvent.click(screen.getByRole('tab', { name: 'Kişiler' }))
-  expect(panel()).toMatch(/Rıza.*öldü/)
+  expect(panel()).toMatch(/Garric.*öldü/)
   await fireEvent.click(screen.getByRole('tab', { name: 'Günlük' }))
   expect(panel()).toContain('Sandık sahte')
 })
@@ -165,14 +166,13 @@ const press = (name: string | RegExp) => fireEvent.click(screen.getByRole('butto
 
 test('picking something in the bag tells what it is', async () => {
   await open({})
-  const panel = () => screen.getByRole('tabpanel').textContent!
-  expect(panel()).toContain('Cirit')
+  const card = () => screen.getByRole('group', { name: /^(Büyük kılıç|Paslı Anahtar)$/ }).textContent!
   await press('Büyük kılıç')
-  expect(panel()).toMatch(/2d6/)
-  expect(panel()).not.toContain('Cirit')
+  expect(card()).toMatch(/2d6/)
   await press('Paslı Anahtar')
-  expect(panel()).toContain('Üstünde tilki var')
-  expect(screen.getByRole('button', { name: 'Paslı Anahtar' }).getAttribute('aria-pressed')).toBe('true')
+  expect(card()).toContain('Üstünde tilki var')
+  expect(card()).not.toMatch(/2d6/)
+  expect(screen.getByRole('button', { name: 'Paslı Anahtar' }).getAttribute('aria-expanded')).toBe('true')
 })
 
 test('a pile says how many there are', async () => {
@@ -188,7 +188,7 @@ test('a used up thing leaves the bag without leaving a hole', async () => {
   await write('Anahtarı veriyorum')
   await enter()
   await waitFor(() => expect(screen.queryByRole('button', { name: 'Paslı Anahtar' })).toBeNull())
-  expect(screen.getByRole('tabpanel').textContent).toContain('Cirit')
+  expect(screen.getByRole('button', { name: /Cirit/ })).toBeTruthy()
 })
 
 test('an empty bag says so', async () => {
@@ -222,7 +222,7 @@ test('the journal shows records and chapters', async () => {
   await open({})
   await tab('Günlük')
   const panel = screen.getByRole('tabpanel').textContent!
-  expect(panel).toContain("Rıza'ya söz verdin")
+  expect(panel).toContain("Garric'e söz verdin")
   expect(panel).toMatch(/Fener yandı.*kapandı/)
   expect(panel).toMatch(/Limana vardın.*30\. tura kadar/)
 })
@@ -231,7 +231,7 @@ test('a record can be corrected and deleted', async () => {
   const after = view({ facts: [{ id: 1, turn: 5, kind: 'promise', text: 'Söz yok', open: true }] })
   const { calls, count } = await open({ edit_journal: () => after })
   await tab('Günlük')
-  await press("Düzenle: Rıza'ya söz verdin")
+  await press("Düzenle: Garric'e söz verdin")
   await fireEvent.input(screen.getByLabelText('Kayıt'), { target: { value: 'Söz yok' } })
   await press('Kaydet')
   expect(calls.at(-1)).toMatchObject({ args: { id: 7, edit: { target: 'fact', id: 1, text: 'Söz yok' } } })
@@ -248,7 +248,7 @@ test('a record can be corrected and deleted', async () => {
 test('a failed correction keeps the text', async () => {
   await open({ edit_journal: () => fail('storage') })
   await tab('Günlük')
-  await press("Düzenle: Rıza'ya söz verdin")
+  await press("Düzenle: Garric'e söz verdin")
   await fireEvent.input(screen.getByLabelText('Kayıt'), { target: { value: 'Yeni' } })
   await press('Kaydet')
   expect(await screen.findByRole('alert')).toBeTruthy()

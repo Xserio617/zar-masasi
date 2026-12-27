@@ -146,3 +146,19 @@ test('the sentence before the die is read first', async () => {
   await press('Devam et')
   await waitFor(() => expect(story()).toMatch(/Nefesini tutup eğiliyorsun\..*d20 14/s))
 })
+
+test('the name of a new place is not said twice', async () => {
+  const events: GameEvent[] = [{ type: 'scene_changed', title: 'Kuyu', way: '', back: true }]
+  await open({}, { turns: [turn({ events, narration: '[Kuyu]\n\nKaranlık.' })] })
+  expect(story().match(/Kuyu/g)).toHaveLength(1)
+})
+
+test('a sentence that was read before the die is not read again', async () => {
+  const t = await playing()
+  t.game({ type: 'scene_changed', title: 'Kuyu', way: 'Basamakları iniyorsun.', back: false })
+  const narration = 'Basamakları iniyorsun. Karanlık.\n\nSu damlıyor.'
+  t.ok({ view: view(), turn: turn({ no: 2, narration, events: [{ type: 'scene_changed', title: 'Kuyu', way: 'Basamakları iniyorsun.', back: false }] }) })
+  await waitFor(() => expect(story()).toContain('Su damlıyor.'))
+  expect(story().match(/Basamakları/g)).toHaveLength(1)
+  expect(story()).toContain('Karanlık.')
+})

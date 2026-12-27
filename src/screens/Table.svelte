@@ -56,6 +56,20 @@
   const life = $derived(view?.character.life)
   const over = $derived(life === 'dead' && !live)
   const names = $derived([...(view?.npcs ?? []), ...(view?.map?.people ?? [])].map((p) => p.name))
+  /** The telling without a line that only repeats the name of the place above it. */
+  function told(p: Live, now: boolean) {
+    let text = p.narration.trimStart()
+    // The DM is told not to repeat what was read during the events, but sometimes does.
+    for (const e of p.events) {
+      const read = (e.type === 'check' ? e.lead : e.type === 'scene_changed' ? e.way : '')?.trim()
+      if (!read) continue
+      if (text.startsWith(read)) text = text.slice(read.length).trimStart()
+      else if (now && read.startsWith(text)) text = ''
+    }
+    const parts = passages(text, names, now)
+    const title = p.events.findLast((e) => e.type === 'scene_changed')?.title
+    return title && parts[0]?.text.replace(/[[\].]/g, '').trim() === title ? parts.slice(1) : parts
+  }
   // A new map comes with everyone in place, so only steps on this one are shown.
   const moves = $derived(
     live && !live.events.some((e) => e.type === 'map_drawn' || (e.type === 'scene_changed' && e.back)) ? live.events.filter((e) => e.type === 'moved') : [],
@@ -204,7 +218,7 @@
 {#snippet passage(p: Live, now = false)}
   <p class="you"><Prose text={p.player} /></p>
   <Events {lang} events={p.events} things={view?.character.story_items ?? []} />
-  {#each passages(p.narration, names, now) as part}{#if part.speaker}<Speech
+  {#each told(p, now) as part}{#if part.speaker}<Speech
         {lang}
         speaker={part.speaker}
         text={part.text}

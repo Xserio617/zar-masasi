@@ -67,3 +67,8 @@ test('the name counts while the words are still arriving', () => {
   expect(said('Garric:', ['Garric'], true)).toEqual(['Garric|'])
   expect(said('Garric: "Su', ['Garric'], true)).toEqual(['Garric|"Su'])
 })
+
+test('someone known may begin to speak in the middle of a line', () => {
+  expect(said('Sis var. Isara: *Eğilir.* "Sus."', ['Isara'])).toEqual(['-|Sis var.', 'Isara|*Eğilir.* "Sus."'])
+  expect(said('Tabelada yazıyor. Dikkat: "Uçurum."', ['Isara'])).toEqual(['-|Tabelada yazıyor. Dikkat: "Uçurum."'])
+})

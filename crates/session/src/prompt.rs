@@ -96,7 +96,8 @@ sentence says who, unless their name stands in front.
 - (...) around what is faint or uncertain: a distant sound, a smell, a shadow, a feeling in the air.";
 
 const NEW_PLACE: &str = "
-- [...] around one short line of its own that opens the text: the first sight of the new place and the hour.";
+- [...] around one short line of its own that opens the text: the first sight of the new place and the hour. The program already \
+shows the name of the place above the text, so leave it out.";
 const BLOW: &str = "
 - **...** around the one sentence in which it goes wrong, hurts or comes to light. Once, no more.";
 

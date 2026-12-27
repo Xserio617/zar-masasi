@@ -511,7 +511,10 @@ fn walk(state: &mut GameState, m: &Move, on_event: &mut impl FnMut(GameEvent)) -
 /// What the player reads while things happen, so that it is not told again.
 fn already_read(text: &str) -> Option<String> {
     let text = Some(text).filter(|t| !t.is_empty())?;
-    Some(format!("The player has already read this. Go on from there and do not repeat it: {text}"))
+    Some(format!(
+        "The player has already read this, so the way there or the attempt is told. Your first sentence comes after it, never \
+         the same again in other words: {text}"
+    ))
 }
 
 /// Percent of the way to the next level.
@@ -550,6 +553,7 @@ impl Decision {
         }
         let mut skipped = None;
         let before = state.npcs.clone();
+        let from = state.scene.title.clone();
         if let Some(plan) = &self.check {
             match roll(state, plan, self.played, dice) {
                 Ok((text, event)) => {
@@ -593,12 +597,21 @@ impl Decision {
                 Err(e) => told.push(format!("This did not happen after all: {} ({e}).", call.name)),
             }
         }
+        let travelled = !same_name(from.trim(), state.scene.title.trim());
+        let mut left = vec![];
         for m in &self.moves {
             let without_check = skipped.is_none() && m.when != When::Always;
-            if skipped != Some(m.when) && !without_check {
-                told.extend(walk(state, m, &mut on_event));
+            let away = same_name(m.to.trim(), "away");
+            // Whoever sets out with the character leaves the old place, not the new one.
+            if skipped == Some(m.when) || without_check || (away && travelled) {
+                continue;
             }
+            if away {
+                left.push(m.who.trim());
+            }
+            told.extend(walk(state, m, &mut on_event));
         }
+        self.show_present(state, &left);
         self.bring_along(state, &before);
         let c = &mut state.character;
         for item in &self.items {
@@ -616,6 +629,23 @@ impl Decision {
             }
         }
         told
+    }
+
+    /// Whoever takes part stands on the map, also when the model forgot to put
+    /// them there.
+    fn show_present(&self, state: &mut GameState, left: &[&str]) {
+        let player = state.character.name.clone();
+        for name in self.present.iter().map(|n| n.trim()) {
+            let person = known_person(state, name).filter(|n| n.alive).map(|n| n.name.clone());
+            let missing =
+                !state.scene.title.trim().is_empty() && !on_map(state, name) && is_here(state, name);
+            let Some(person) = person.filter(|_| missing && !left.iter().any(|l| same_name(l, name))) else {
+                continue;
+            };
+            if let Some(map) = state.map.as_mut() {
+                map.approach(&person, &player, &player);
+            }
+        }
     }
 
     /// Whoever came along is where the character is now, unless the model

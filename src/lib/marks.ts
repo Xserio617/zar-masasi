@@ -70,13 +70,21 @@ const fold = (text: string) => text.replace(/[ıİI]/g, 'i').toLowerCase()
  * otherwise a sign that is read out would speak.
  */
 export function passages(text: string, names: string[], live = false): Passage[] {
-  const lines = text.split(/\n\s*\n|\n(?=[^\n":]{1,40}:[^\S\n]*["“«*(])/).filter((s) => s.trim())
+  const known = new Set(names.flatMap((n) => [fold(n), ...fold(n).split(' ')]))
+  const lines = text
+    .split(/\n\s*\n|\n(?=[^\n":]{1,40}:[^\S\n]*["“«*(])/)
+    // Now and then the name comes after another sentence in the same line.
+    .flatMap((s) => {
+      const m = /[.!?…]["”»*)]?[^\S\n]+(?=([^\n"“«*()[\]:.,!?…]{1,40}):[^\S\n]*["“«*(])/.exec(s)
+      return m && known.has(fold(m[1])) ? [s.slice(0, m.index + m[0].length).trimEnd(), s.slice(m.index + m[0].length)] : [s]
+    })
+    .filter((s) => s.trim())
   return lines.map((line, i) => {
     const m = NAMED.exec(line.trim())
     if (!m || (!m[2] && !(live && i === lines.length - 1))) return { text: line }
     const said = fold(m[1].trim())
-    const known = names.find((n) => fold(n) === said) ?? names.find((n) => fold(n).split(' ').includes(said))
-    if (!known && (!m[2] || said.split(/\s+/).length > 2)) return { text: line }
-    return { speaker: known ?? m[1].trim(), text: line.trim().slice(m[0].length) }
+    const name = names.find((n) => fold(n) === said) ?? names.find((n) => fold(n).split(' ').includes(said))
+    if (!name && (!m[2] || said.split(/\s+/).length > 2)) return { text: line }
+    return { speaker: name ?? m[1].trim(), text: line.trim().slice(m[0].length) }
   })
 }

@@ -272,3 +272,26 @@ async fn the_bag_says_what_is_worn() {
     let p = play(&hero(), 1, 1, vec![]).await;
     assert!(p.seen[0].contains("Worn or in hand: chain_mail, greatsword"), "{}", p.seen[0]);
 }
+
+/// Seen in play: everyone was brought along and then sent "away" from the old place.
+#[tokio::test]
+async fn leaving_the_old_place_takes_nobody_off_the_new_map() {
+    let mut s = in_the_cellar().await;
+    s.npcs[1].place = "Kiler".into();
+    let mut there = scene("Liman");
+    there.1["with"] = json!(["Mirena"]);
+    let away = resolve(json!({"people":["Mirena"],"present":["Mirena"],
+        "moves":[{"who":"Mirena","to":"away","when":"always"}]}));
+    let back = play(&s, 3, 1, vec![there, away]).await.state;
+    assert!(names(&back).contains(&"Mirena".to_owned()), "{:?}", names(&back));
+}
+
+#[tokio::test]
+async fn whoever_takes_part_stands_on_the_map() {
+    let mut s = in_the_cellar().await;
+    s.npcs[1].place = "Kiler".into();
+    let talks = |moves: Value| resolve(json!({"people":["Mirena"],"present":["Mirena"],"moves":moves}));
+    assert_eq!(names(&play(&s, 3, 1, vec![talks(json!([]))]).await.state), ["Mirena"]);
+    let leaves = talks(json!([{"who":"Mirena","to":"away","when":"always"}]));
+    assert!(names(&play(&s, 3, 1, vec![leaves]).await.state).is_empty());
+}

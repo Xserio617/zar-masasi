@@ -70,7 +70,7 @@ pub(crate) fn specs() -> Vec<ToolSpec> {
             "Record where the character now is. The player sees it. A place on the list of places that have a map \
              gets its map back by itself when title is that name, word for word.",
             json!({"title": text(), "description": text(),
-                "way": {"type": "string", "description": "One or two sentences told to the player as you, in the \
+                "way": {"type": "string", "description": "One or two sentences told to the player as you, never by name, in the \
                         present tense: how they get there. They read it while the map changes"},
                 "with": {"type": "array", "items": text(), "description": "Who comes along, by name"}}),
             &[],
@@ -110,8 +110,8 @@ pub(crate) fn specs() -> Vec<ToolSpec> {
         tool(
             "remember",
             "Record something that must still be true much later: a promise, a clue the character found, a death, a \
-             deal, a new enemy, a quest. One short sentence with names. The player sees it, so hidden facts belong \
-             in record_secret.",
+             deal, a new enemy, a quest. One short sentence with names. A quest is worded as its goal in a few words, \
+             like a title: Find the lost ship. The player sees it, so hidden facts belong in record_secret.",
             json!({"kind": {"type": "string",
                         "enum": ["promise", "clue", "death", "deal", "enemy", "quest", "other"]},
                    "text": text()}),
@@ -199,7 +199,7 @@ pub(crate) fn specs() -> Vec<ToolSpec> {
                 "type": "object",
                 "description": "Only when the outcome is uncertain. Add the skill whenever one fits",
                 "properties": {
-                    "lead": {"type": "string", "description": "One vivid sentence told to the player as you, in the \
+                    "lead": {"type": "string", "description": "One vivid sentence told to the player as you, never by name, in the \
                         present tense: how they set about it. They read it before the die falls, so it ends open"},
                     "reason": {"type": "string", "description": "What is rolled for, short, in the player's language"},
                     "ability": {"type": "string", "enum": ["str", "dex", "con", "int", "wis", "cha"]},

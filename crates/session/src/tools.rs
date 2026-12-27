@@ -197,14 +197,15 @@ pub(crate) fn specs() -> Vec<ToolSpec> {
                         "deception", "history", "insight", "intimidation", "investigation", "medicine", "nature",
                         "perception", "performance", "persuasion", "religion", "sleight_of_hand", "stealth",
                         "survival"]},
-                    "dc": {"type": "integer", "minimum": 5, "maximum": 30, "description":
-                        "5 very easy, 10 easy, 15 medium, 20 hard, 25 very hard, 30 nearly impossible"},
+                    "difficulty": {"type": "string", "enum": ["easy", "normal", "hard", "very_hard"], "description":
+                        "normal unless the story gives a clear reason for more, such as a master's lock or a trained \
+                         guard on the alert"},
                     "mode": {"type": "string", "enum": ["normal", "advantage", "disadvantage"]},
                     "success": {"type": "string", "description": "What happens if the roll succeeds"},
                     "failure": {"type": "string", "description":
                         "What stops them and what it costs. They do not get what they tried for"}
                 },
-                "required": ["reason", "ability", "dc", "mode", "success", "failure"],
+                "required": ["reason", "ability", "difficulty", "mode", "success", "failure"],
                 "additionalProperties": false
             },
             "outcome": {"type": "string",

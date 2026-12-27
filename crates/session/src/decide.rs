@@ -39,13 +39,40 @@ struct ReadInput {
     query: Option<String>,
 }
 
+/// A story that has just begun asks for no more than `EARLY_DC`.
+const EARLY_TURNS: usize = 10;
+const EARLY_DC: u8 = 12;
+
+/// The model says how hard something is and the program sets the number: left
+/// to itself it asks a beginner for 15 or 17 nearly every time.
+#[derive(Clone, Copy, Deserialize)]
+#[serde(rename_all = "snake_case")]
+enum Difficulty {
+    Easy,
+    Normal,
+    Hard,
+    VeryHard,
+}
+
+impl Difficulty {
+    fn dc(self, played: usize) -> u8 {
+        let dc = match self {
+            Self::Easy => 8,
+            Self::Normal => 10,
+            Self::Hard => 15,
+            Self::VeryHard => 20,
+        };
+        if played < EARLY_TURNS { dc.min(EARLY_DC) } else { dc }
+    }
+}
+
 #[derive(Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct CheckPlan {
     reason: String,
     ability: Ability,
     skill: Option<Skill>,
-    dc: u8,
+    difficulty: Difficulty,
     mode: RollMode,
     success: String,
     failure: String,
@@ -104,6 +131,8 @@ pub(crate) struct Decision {
     check: Option<CheckPlan>,
     effects: Vec<Queued>,
     moves: Vec<Move>,
+    /// How many turns were played before this one.
+    played: usize,
 }
 
 pub(crate) enum Step {
@@ -387,7 +416,7 @@ impl<'a> Deciding<'a> {
             Some(plan) => {
                 filled(&plan.success, "success")?;
                 filled(&plan.failure, "failure")?;
-                roll(self.start, plan, &mut Dice::from_seed(0))?;
+                roll(self.start, plan, self.history.len(), &mut Dice::from_seed(0))?;
             }
             None if self.effects.iter().any(|e| e.when != When::Always) => {
                 return Err("effects wait for success or failure, but there is no check".to_owned());
@@ -403,6 +432,7 @@ impl<'a> Deciding<'a> {
             check: input.check,
             effects: std::mem::take(&mut self.effects),
             moves: input.moves,
+            played: self.history.len(),
         })
     }
 }
@@ -423,9 +453,14 @@ fn is_here(state: &GameState, name: &str) -> bool {
         || known_person(state, name).is_some_and(|n| same_name(n.place.trim(), title))
 }
 
-fn roll(state: &GameState, plan: &CheckPlan, dice: &mut Dice) -> Result<(String, GameEvent), String> {
-    let CheckPlan { reason, ability, skill, dc, mode, .. } = plan.clone();
-    let request = CheckRequest { ability, skill, dc, mode };
+fn roll(
+    state: &GameState,
+    plan: &CheckPlan,
+    played: usize,
+    dice: &mut Dice,
+) -> Result<(String, GameEvent), String> {
+    let CheckPlan { reason, ability, skill, difficulty, mode, .. } = plan.clone();
+    let request = CheckRequest { ability, skill, dc: difficulty.dc(played), mode };
     let r = ability_check(&state.character, &request, dice).map_err(|e| e.to_string())?;
     let text = if r.success {
         format!("SUCCESS on the check. {}", plan.success)
@@ -479,7 +514,7 @@ impl Decision {
         let mut skipped = None;
         let before = state.npcs.clone();
         if let Some(plan) = &self.check {
-            match roll(state, plan, dice) {
+            match roll(state, plan, self.played, dice) {
                 Ok((text, event)) => {
                     let success = matches!(&event, GameEvent::Check { result, .. } if result.success);
                     skipped = Some(if success { When::Failure } else { When::Success });

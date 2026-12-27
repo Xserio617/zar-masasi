@@ -99,8 +99,7 @@ fn decides() -> Result<Reply, AiError> {
 }
 fn checks() -> Result<Reply, AiError> {
     let mut input = decision();
-    input["check"] =
-        json!({"reason":"x","ability":"wis","dc":10,"mode":"normal","success":"a","failure":"b"});
+    input["check"] = json!({"reason":"x","ability":"wis","difficulty":"normal","mode":"normal","success":"a","failure":"b"});
     uses(vec![("resolve", input)])
 }
 fn fake(answers: Vec<Result<Reply, AiError>>) -> Fake {

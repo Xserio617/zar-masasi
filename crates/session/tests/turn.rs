@@ -73,9 +73,11 @@ fn resolve(change: Value) -> (&'static str, Value) {
 fn plain() -> (&'static str, Value) {
     resolve(json!({}))
 }
-fn check(dc: u8) -> (&'static str, Value) {
-    resolve(json!({"check":{"reason":"kapı","ability":"wis","skill":"perception","dc":dc,"mode":"normal",
-                            "success":"FISILTI DUYULUR","failure":"DAL KIRILIR"}}))
+fn check(difficulty: &str) -> (&'static str, Value) {
+    resolve(
+        json!({"check":{"reason":"kapı","ability":"wis","skill":"perception","difficulty":difficulty,"mode":"normal",
+                            "success":"FISILTI DUYULUR","failure":"DAL KIRILIR"}}),
+    )
 }
 fn state() -> GameState {
     GameState::new(Lang::Tr, "Liman", Character::starter("Ada"))
@@ -117,7 +119,7 @@ fn game(live: Vec<LiveEvent>) -> Vec<GameEvent> {
 }
 /// A seed whose first d20 beats, or misses, DC 13 with the starter's +3.
 fn seed(success: bool) -> u64 {
-    (0..).find(|s| (Dice::from_seed(*s).roll(20) >= 10) == success).unwrap()
+    (0..).find(|s| (Dice::from_seed(*s).roll(20) >= 7) == success).unwrap()
 }
 fn has_gold(s: &GameState) -> u32 {
     s.character.items.iter().find(|i| i.kind.name() == "gold").map_or(0, |i| i.count)
@@ -126,10 +128,10 @@ fn has_gold(s: &GameState) -> u32 {
 #[tokio::test]
 async fn failed_turn_and_retry_keep_the_roll() {
     let s = state();
-    let broken = Scripted::new(vec![calls(vec![check(12)]), Err(AiError::Network)]);
+    let broken = Scripted::new(vec![calls(vec![check("normal")]), Err(AiError::Network)]);
     let (e, live) = play(&s, "Dinliyorum", 42, &broken).await;
     assert_eq!(e, Err(TurnError::Ai(AiError::Network)));
-    let good = Scripted::new(vec![calls(vec![check(12)]), says("Fısıltı duyuyorsun.")]);
+    let good = Scripted::new(vec![calls(vec![check("normal")]), says("Fısıltı duyuyorsun.")]);
     let ok = play(&s, "Kulağımı dayıyorum", 42, &good).await.0.unwrap();
     let first = game(live);
     assert_eq!(first.len(), 1);
@@ -141,7 +143,7 @@ async fn only_the_rolled_branch_happens() {
     for success in [true, false] {
         let m = Scripted::new(vec![
             calls(vec![read("bag"), read("character")]),
-            calls(vec![gold("success"), hurt("failure"), scene("Avlu"), check(13)]),
+            calls(vec![gold("success"), hurt("failure"), scene("Avlu"), check("normal")]),
             says("Tamam."),
         ]);
         let (o, live) = play(&state(), "x", seed(success), &m).await;
@@ -158,7 +160,7 @@ async fn only_the_rolled_branch_happens() {
 #[tokio::test]
 async fn narrator_does_not_see_the_other_branch() {
     for success in [true, false] {
-        let m = Scripted::new(vec![calls(vec![check(13)]), says("Tamam.")]);
+        let m = Scripted::new(vec![calls(vec![check("normal")]), says("Tamam.")]);
         play(&state(), "x", seed(success), &m).await.0.unwrap();
         let told = whole(&m.requests()[1]);
         assert_eq!(told.contains("FISILTI"), success);
@@ -171,7 +173,7 @@ async fn narrator_does_not_see_the_other_branch() {
 async fn branch_effects_need_a_check() {
     let m = Scripted::new(vec![
         calls(vec![act("set_scene", "success", json!({"title":"A","description":""})), plain()]),
-        calls(vec![check(12)]),
+        calls(vec![check("normal")]),
         says("Tamam."),
     ]);
     turn(&state(), &m).await.unwrap();
@@ -336,7 +338,9 @@ async fn an_effect_that_became_impossible_is_reported() {
 
 #[tokio::test]
 async fn sends_tool_error_back() {
-    for bad in [check(40), check(4), resolve(json!({"outcome":" "})), resolve(json!({"roll":20}))] {
+    for bad in
+        [check("impossible"), check("17"), resolve(json!({"outcome":" "})), resolve(json!({"roll":20}))]
+    {
         let m = Scripted::new(vec![calls(vec![bad]), calls(vec![plain()]), says("Tamam.")]);
         let o = turn(&state(), &m).await.unwrap();
         assert!(results(&m.requests()[1])[0].is_error);
@@ -346,7 +350,7 @@ async fn sends_tool_error_back() {
 
 #[tokio::test]
 async fn broken_json_is_tool_error() {
-    let mut a = calls(vec![check(12)]);
+    let mut a = calls(vec![check("normal")]);
     a.as_mut().unwrap().message.tool_calls[0].input = Err("bad".into());
     let m = Scripted::new(vec![a, calls(vec![plain()]), says("Tamam.")]);
     assert!(turn(&state(), &m).await.unwrap().events.is_empty());
@@ -501,7 +505,7 @@ async fn a_withdrawn_decision_leaves_nothing_behind() {
 async fn a_repeated_decision_counts_once() {
     let m = Scripted::new(vec![
         calls(vec![read("bag")]),
-        calls(vec![gold("always"), check(40)]),
+        calls(vec![gold("always"), check("impossible")]),
         calls(vec![gold("always"), plain()]),
         says("Tamam."),
     ]);
@@ -521,7 +525,7 @@ async fn starting_over_brings_the_whole_budget_back() {
 
 #[tokio::test]
 async fn endless_bad_decisions_end_the_turn() {
-    let m = Scripted::new((0..50).map(|_| calls(vec![check(40)])).collect());
+    let m = Scripted::new((0..50).map(|_| calls(vec![check("impossible")])).collect());
     assert_eq!(turn(&state(), &m).await, Err(TurnError::ToolLimit));
     assert_eq!(m.requests().len(), 6);
 }
@@ -630,7 +634,7 @@ async fn the_narrator_gets_the_bag_that_was_read() {
 #[tokio::test]
 async fn the_narrator_is_told_what_a_failure_denies() {
     for success in [true, false] {
-        let m = Scripted::new(vec![calls(vec![check(13)]), says("Tamam.")]);
+        let m = Scripted::new(vec![calls(vec![check("normal")]), says("Tamam.")]);
         play(&state(), "x", seed(success), &m).await.0.unwrap();
         assert_eq!(whole(&m.requests()[1]).contains("did not get what they tried for: kapı"), !success);
     }
@@ -769,10 +773,10 @@ async fn marks_belong_to_what_happened() {
         (vec![plain()], false, false),
         (vec![scene("Kuyu"), plain()], true, false),
         (vec![hurt("always"), plain()], false, true),
-        (vec![check(30)], false, true),
+        (vec![check("very_hard")], false, true),
     ] {
         let m = Scripted::new(vec![calls(effects), says("Tamam.")]);
-        turn(&state(), &m).await.unwrap();
+        play(&state(), "x", seed(false), &m).await.0.unwrap();
         let system = told(&m);
         assert!(system.contains("*...*") && system.contains("(...)"));
         assert_eq!(system.contains("[...]"), place);
@@ -787,4 +791,21 @@ async fn the_past_in_view_need_not_be_read() {
     let m = Scripted::new(vec![calls(vec![resolve(json!({"relies_on_past":true}))]), says("Tamam.")]);
     run_turn(&state(), &past, "x", 1, &m, &|_| {}).await.unwrap();
     assert_eq!(m.requests().len(), 2);
+}
+
+/// The model only says how hard it is. The program sets the number, and goes
+/// easy on a story that has just begun.
+#[tokio::test]
+async fn the_program_sets_the_number_to_beat() {
+    let turns = |n| vec![PastTurn { player: "Selam".into(), narration: "Sis var.".into() }; n];
+    for (difficulty, early, later) in
+        [("easy", 8, 8), ("normal", 10, 10), ("hard", 12, 15), ("very_hard", 12, 20)]
+    {
+        for (played, dc) in [(0, early), (9, early), (10, later)] {
+            let m = Scripted::new(vec![calls(vec![check(difficulty)]), says("Tamam.")]);
+            let o = run_turn(&state(), &turns(played), "x", 1, &m, &|_| {}).await.unwrap();
+            let GameEvent::Check { request, .. } = &o.events[0] else { panic!("{:?}", o.events) };
+            assert_eq!(request.dc, dc, "{difficulty} after {played} turns");
+        }
+    }
 }

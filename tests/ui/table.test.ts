@@ -341,3 +341,19 @@ test('a turn that fails takes the die away', async () => {
   expect(screen.queryByRole('dialog')).toBeNull()
   expect(box().value).toBe('Dinliyorum')
 })
+
+test('whoever speaks has a balloon with a place for the picture', async () => {
+  const narration = 'Sis var.\n\nGarric: *Eğilir.* "Sus."'
+  await open({}, saved({ turns: [turn({ player: '"Neden?" *kapıya bakıyorum*', narration })] }))
+  const garric = screen.getByRole('group', { name: 'Garric' })
+  expect(garric.textContent).toContain('"Sus."')
+  expect(garric.textContent).not.toContain('Sis var.')
+  expect(garric.querySelector('.portrait')).toBeTruthy()
+  expect(screen.getByRole('group', { name: 'Brynora' }).textContent).toContain('"Neden?"')
+})
+
+test('without spoken words the player has no balloon', async () => {
+  await open({}, saved({ turns: [turn({ player: 'Dinliyorum', narration: 'Sessiz.' })] }))
+  expect(screen.queryByRole('group', { name: 'Brynora' })).toBeNull()
+  expect(story()).toContain('Dinliyorum')
+})

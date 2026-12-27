@@ -72,3 +72,34 @@ test('someone known may begin to speak in the middle of a line', () => {
   expect(said('Sis var. Isara: *Eğilir.* "Sus."', ['Isara'])).toEqual(['-|Sis var.', 'Isara|*Eğilir.* "Sus."'])
   expect(said('Tabelada yazıyor. Dikkat: "Uçurum."', ['Isara'])).toEqual(['-|Tabelada yazıyor. Dikkat: "Uçurum."'])
 })
+
+test('words inside the telling go to the one known person who does something there', () => {
+  const people = ['Gwenara', 'Norgar', 'Jordan']
+  expect(
+    said('Kapı kapanıyor. Tezgâhın arkasındaki Gwenara başını kaldırıyor. "Aç mısın?" diyor, sesi yorgun. "Otur."', people),
+  ).toEqual(['-|Kapı kapanıyor.', 'Gwenara|Tezgâhın arkasındaki Gwenara başını kaldırıyor. "Aç mısın?" diyor, sesi yorgun. "Otur."'])
+  expect(said('"Ambar mı?" diyor Jordan, omuz silkip.', people)).toEqual(['Jordan|"Ambar mı?" diyor Jordan, omuz silkip.'])
+  expect(said("Gwenara, Norgar'a dönüyor. \"Jordan geldi.\"", people)).toEqual(["Gwenara|Gwenara, Norgar'a dönüyor. \"Jordan geldi.\""])
+})
+
+test('nobody is guessed to speak when it is not clear', () => {
+  const people = ['Gwenara', 'Jordan']
+  for (const text of [
+    'Gwenara ile Jordan fısıldaşıyor. "Yarın gece."',
+    'İçeriden bir ses geliyor. "Kim var orada?"',
+    'Gwenara\'nın arkasında bir tabela var. "Kapalı."',
+    'Gwenara sana "Kör Martı" hanını gösteriyor.',
+    'Gwenara bakıyor. "Bir oda ver," diyorsun.',
+    'Gwenara looks up. "A room," you say.',
+  ])
+    expect(said(text, people)).toEqual([`-|${text}`])
+})
+
+test('a second paragraph of the same speaker stays in the same balloon', () => {
+  const first = 'Norgar: "Ambara git."\n\n'
+  expect(said(first + '*Pencereye bakıyor.* "Fenere dikkat et."', ['Norgar'])).toEqual([
+    'Norgar|"Ambara git."\n\n*Pencereye bakıyor.* "Fenere dikkat et."',
+  ])
+  expect(said(first + '*Rüzgâr kapıyı çarpıyor.*', ['Norgar'])).toHaveLength(2)
+  expect(said(first + '*Jordan başını kaldırıyor.* "Ambar mı?"', ['Norgar', 'Jordan'])[1]).toMatch(/^Jordan\|/)
+})

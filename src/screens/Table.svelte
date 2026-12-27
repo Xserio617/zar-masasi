@@ -216,7 +216,8 @@
 </script>
 
 {#snippet passage(p: Live, now = false)}
-  <p class="you"><Prose text={p.player} /></p>
+  {#if /["“«]/.test(p.player) && view}<Speech {lang} speaker={view.character.name} text={p.player} you />
+  {:else}<p class="you"><Prose text={p.player} /></p>{/if}
   <Events {lang} events={p.events} things={view?.character.story_items ?? []} />
   {#each told(p, now) as part}{#if part.speaker}<Speech
         {lang}

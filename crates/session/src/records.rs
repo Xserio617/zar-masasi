@@ -50,7 +50,9 @@ pub(crate) fn bag(c: &Character) -> String {
     if lines.is_empty() {
         return "The bag is empty.".to_owned();
     }
-    format!("The bag holds exactly this and nothing else: {}.", lines.join("; "))
+    let worn: Vec<&str> = c.worn.iter().map(|w| w.item.as_str()).collect();
+    let worn = if worn.is_empty() { "nothing".to_owned() } else { worn.join(", ") };
+    format!("The bag holds exactly this and nothing else: {}. Worn or in hand: {worn}.", lines.join("; "))
 }
 
 pub(crate) fn person(n: &Npc) -> String {

@@ -5,10 +5,12 @@ use std::collections::HashSet;
 use serde::Deserialize;
 use serde_json::Value;
 use zar_ai::ToolCall;
-use zar_rules::{Ability, CheckRequest, Dice, Life, Names, RollMode, Skill, ability_check};
+use zar_rules::{
+    Ability, CheckRequest, Dice, Life, Names, RollMode, Skill, Slot, ability_check, gain, progress, put_on,
+};
 
 use crate::{
-    GameEvent, GameState, Npc, PastTurn, prompt, records,
+    FactKind, GameEvent, GameState, Npc, PastTurn, prompt, records,
     state::{fold, same_name},
     tools::{self, filled, item_kind, parse},
 };
@@ -69,6 +71,8 @@ impl Difficulty {
 #[derive(Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct CheckPlan {
+    #[serde(default)]
+    lead: String,
     reason: String,
     ability: Ability,
     skill: Option<Skill>,
@@ -126,6 +130,8 @@ pub(crate) struct Decision {
     pub attempt: String,
     pub shows_bag: bool,
     pub people: Vec<String>,
+    /// What the character uses.
+    items: Vec<String>,
     present: Vec<String>,
     outcome: String,
     check: Option<CheckPlan>,
@@ -201,7 +207,8 @@ impl<'a> Deciding<'a> {
         match need {
             Need::Bag => records::bag(&s.character),
             Need::Character => records::character(&s.character),
-            Need::Map => match &s.map {
+            // After a change of place it is the map of the new one that counts.
+            Need::Map => match &self.outcomes[0].map {
                 Some(map) => records::map(map, &s.character.name),
                 None => "There is no map yet.".to_owned(),
             },
@@ -427,6 +434,7 @@ impl<'a> Deciding<'a> {
             attempt: filled(&input.attempt, "attempt")?,
             shows_bag: self.shows_bag,
             people: input.people,
+            items: input.items,
             present: input.present,
             outcome: input.outcome.trim().to_owned(),
             check: input.check,
@@ -459,7 +467,9 @@ fn roll(
     played: usize,
     dice: &mut Dice,
 ) -> Result<(String, GameEvent), String> {
-    let CheckPlan { reason, ability, skill, difficulty, mode, .. } = plan.clone();
+    let CheckPlan { lead, reason, ability, skill, difficulty, mode, .. } = plan.clone();
+    let mode = state.character.roll_mode(skill, mode);
+    let lead = lead.trim().to_owned();
     let request = CheckRequest { ability, skill, dc: difficulty.dc(played), mode };
     let r = ability_check(&state.character, &request, dice).map_err(|e| e.to_string())?;
     let text = if r.success {
@@ -467,7 +477,7 @@ fn roll(
     } else {
         format!("FAILURE on the check. They did not get what they tried for: {reason}. {}", plan.failure)
     };
-    Ok((text, GameEvent::Check { reason, request, result: r }))
+    Ok((text, GameEvent::Check { lead, reason, request, result: r }))
 }
 
 /// Moves somebody on the map. What cannot be is left out without a word: asking
@@ -498,6 +508,24 @@ fn walk(state: &mut GameState, m: &Move, on_event: &mut impl FnMut(GameEvent)) -
     Some(format!("{name} walks up to {to}."))
 }
 
+/// What the player reads while things happen, so that it is not told again.
+fn already_read(text: &str) -> Option<String> {
+    let text = Some(text).filter(|t| !t.is_empty())?;
+    Some(format!("The player has already read this. Go on from there and do not repeat it: {text}"))
+}
+
+/// Percent of the way to the next level.
+fn worth(event: &GameEvent) -> u32 {
+    match event {
+        GameEvent::Settled { kind: FactKind::Quest, .. } => 35,
+        GameEvent::Settled { .. } => 10,
+        GameEvent::SecretRevealed { .. } => 8,
+        GameEvent::SceneChanged { back: false, .. } => 5,
+        GameEvent::Check { result, .. } if result.success => 3,
+        _ => 0,
+    }
+}
+
 impl Decision {
     /// Rolls the dice and changes the state. Returns what the narrator tells.
     pub fn carry_out(
@@ -505,9 +533,18 @@ impl Decision {
         state: &mut GameState,
         dice: &mut Dice,
         turn: u32,
-        mut on_event: impl FnMut(GameEvent),
+        mut happened: impl FnMut(GameEvent),
     ) -> Vec<String> {
         let mut told = vec![];
+        let begun = !state.scene.title.trim().is_empty();
+        let mut earned = 0;
+        let mut on_event = |event: GameEvent| {
+            // The place where the story opens is no feat.
+            if begun || !matches!(event, GameEvent::SceneChanged { .. }) {
+                earned += worth(&event);
+            }
+            happened(event);
+        };
         if !self.outcome.is_empty() {
             told.push(self.outcome.clone());
         }
@@ -516,6 +553,7 @@ impl Decision {
         if let Some(plan) = &self.check {
             match roll(state, plan, self.played, dice) {
                 Ok((text, event)) => {
+                    told.extend(already_read(plan.lead.trim()));
                     let success = matches!(&event, GameEvent::Check { result, .. } if result.success);
                     skipped = Some(if success { When::Failure } else { When::Success });
                     told.push(text);
@@ -534,6 +572,13 @@ impl Decision {
                     match &event {
                         Some(GameEvent::SecretRevealed { text }) => {
                             told.push(format!("The character learns: {text}"));
+                        }
+                        Some(GameEvent::SceneChanged { way, back, .. }) => {
+                            told.extend(already_read(way));
+                            told.extend(back.then(|| "They have been in this place before.".to_owned()));
+                        }
+                        Some(GameEvent::Settled { text, .. }) => {
+                            told.push(format!("The character has achieved this: {text}"));
                         }
                         Some(
                             GameEvent::Damage { .. }
@@ -555,6 +600,21 @@ impl Decision {
             }
         }
         self.bring_along(state, &before);
+        let c = &mut state.character;
+        for item in &self.items {
+            let held = matches!(c.slot_of(item), Some(Slot::MainHand | Slot::OffHand));
+            if held && !c.worn.iter().any(|w| same_name(&w.item, item.trim())) {
+                let _ = put_on(c, item);
+            }
+        }
+        let amount = progress(c).need * earned / 100;
+        if amount > 0 && c.life != Life::Dead {
+            let levels = gain(c, amount);
+            happened(GameEvent::Experience { amount });
+            if levels > 0 {
+                happened(GameEvent::LevelUp { level: c.level, max_hp: c.max_hp });
+            }
+        }
         told
     }
 

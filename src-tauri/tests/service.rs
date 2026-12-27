@@ -350,3 +350,21 @@ async fn tokens_of_a_failed_turn_count() {
     assert_eq!(done.turn.usage.unwrap().input_tokens, 20);
     assert_eq!(done.view.usage.input_tokens, 30);
 }
+
+#[test]
+fn dressing_is_saved() {
+    let (f, id) = started();
+    assert_eq!(f.service.wear(id, "chain_mail", false).unwrap().character.ac, 11);
+    assert_eq!(f.service.open(id).unwrap().view.character.ac, 11);
+    assert_eq!(f.service.wear(id, "chain_mail", true).unwrap().character.ac, 16);
+    assert_eq!(code(f.service.wear(id, "gold", true)), "not_wearable");
+    assert_eq!(code(f.service.wear(id, "crown", true)), "no_record");
+}
+
+#[test]
+fn names_for_the_character_come_from_the_program() {
+    for gender in [Gender::Woman, Gender::Man, Gender::Open] {
+        let name = random_name(gender);
+        assert!(name.len() > 3 && name.is_ascii(), "{name}");
+    }
+}

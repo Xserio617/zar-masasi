@@ -3,6 +3,8 @@
 mod character;
 mod check;
 mod dice;
+mod gear;
+mod growth;
 mod names;
 mod vitals;
 
@@ -11,6 +13,8 @@ pub use character::{
 };
 pub use check::{CheckRequest, CheckResult, RollMode, ability_check};
 pub use dice::Dice;
+pub use gear::{Slot, Worn, put_on, take_off};
+pub use growth::{Progress, gain, progress};
 pub use names::Names;
 pub use vitals::{damage, death_save, heal};
 
@@ -26,4 +30,8 @@ pub enum RuleError {
     Dead,
     #[error("the amount must be positive")]
     AmountOutOfRange,
+    #[error("the bag does not hold that")]
+    NotInBag,
+    #[error("that cannot be worn or held")]
+    NotWearable,
 }

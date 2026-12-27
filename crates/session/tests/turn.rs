@@ -134,7 +134,7 @@ async fn failed_turn_and_retry_keep_the_roll() {
     let good = Scripted::new(vec![calls(vec![check("normal")]), says("Fısıltı duyuyorsun.")]);
     let ok = play(&s, "Kulağımı dayıyorum", 42, &good).await.0.unwrap();
     let first = game(live);
-    assert_eq!(first.len(), 1);
+    assert!(matches!(first[0], GameEvent::Check { .. }));
     assert_eq!(first, ok.events);
 }
 
@@ -152,7 +152,8 @@ async fn only_the_rolled_branch_happens() {
         assert_eq!(has_gold(&o.state), if success { 9 } else { 4 });
         assert_eq!(o.state.character.hp == 12, success);
         assert!(matches!(&o.events[0], GameEvent::Check { result, .. } if result.success == success));
-        assert_eq!(o.events.len(), 3);
+        // A success brings experience as well.
+        assert_eq!(o.events.len(), if success { 4 } else { 3 });
         assert_eq!(game(live), o.events);
     }
 }
@@ -308,7 +309,7 @@ async fn deciding_text_is_not_shown() {
     let (o, live) = play(&state(), "x", 1, &m).await;
     let o = o.unwrap();
     assert_eq!(o.narration, "Sis dağılıyor.");
-    assert_eq!(live, [LiveEvent::Text("Sis dağılıyor.".into())]);
+    assert_eq!(live[1..], [LiveEvent::Text("Sis dağılıyor.".into())]);
     assert_eq!(o.state.usage, Usage { input_tokens: 20, output_tokens: 2, cached_tokens: 0 });
 }
 

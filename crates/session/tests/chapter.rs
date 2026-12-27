@@ -105,7 +105,7 @@ async fn turn_31_starts_fresh() {
     assert_eq!(s.chapters, [Chapter { last_turn: 30, text: "ÖZET".into() }]);
     assert_eq!(s.summarized, 30);
     assert_eq!(s.usage.input_tokens, 30, "the summary is counted");
-    assert_eq!(live, [LiveEvent::Text("Tamam.".into())], "the summary is not told to the player");
+    assert_eq!(live[1..], [LiveEvent::Text("Tamam.".into())], "the summary is not told to the player");
 
     let m = Dm::new(Ok("İKİNCİ"));
     let (s, _) = play(&s, 59, &m).await;

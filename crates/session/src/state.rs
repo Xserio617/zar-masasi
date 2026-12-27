@@ -1,6 +1,6 @@
 use serde::{Deserialize, Serialize};
 use zar_ai::Usage;
-use zar_rules::{Character, CheckRequest, CheckResult};
+use zar_rules::{Character, CheckRequest, CheckResult, Progress, RuleError, progress, put_on, take_off};
 
 use crate::{MAX_INPUT_CHARS, Map, MapView, Spot};
 
@@ -92,6 +92,9 @@ pub struct GameState {
     pub secrets: Vec<Secret>,
     #[serde(default)]
     pub map: Option<Map>,
+    /// The maps of places the character has left, the last one left at the end.
+    #[serde(default)]
+    pub places: Vec<Map>,
     #[serde(default)]
     pub facts: Vec<Fact>,
     #[serde(default)]
@@ -112,6 +115,7 @@ pub struct PlayerView {
     pub facts: Vec<Fact>,
     pub chapters: Vec<Chapter>,
     pub map: Option<MapView>,
+    pub progress: Progress,
     pub usage: Usage,
 }
 
@@ -125,6 +129,7 @@ impl GameState {
             npcs: vec![],
             secrets: vec![],
             map: None,
+            places: vec![],
             facts: vec![],
             chapters: vec![],
             summarized: 0,
@@ -141,8 +146,20 @@ impl GameState {
             facts: self.facts.clone(),
             chapters: self.chapters.clone(),
             map: self.map.as_ref().map(|m| m.view(|name| self.is_alive(name))),
+            progress: progress(&self.character),
             usage: self.usage,
         }
+    }
+
+    /// Puts something from the bag on, or takes it off, outside a turn.
+    pub fn wear(&mut self, item: &str, on: bool) -> Result<(), RuleError> {
+        let c = &mut self.character;
+        if on {
+            return put_on(c, item);
+        }
+        let worn = c.worn.iter().find(|w| same_name(&w.item, item.trim())).ok_or(RuleError::NotInBag)?;
+        take_off(c, worn.slot);
+        Ok(())
     }
 
     /// Corrects or deletes an entry of the journal, outside a turn.
@@ -200,6 +217,9 @@ pub struct PastTurn {
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum GameEvent {
     Check {
+        /// Sets the scene for the roll. The player reads it before the die falls.
+        #[serde(default)]
+        lead: String,
         reason: String,
         request: CheckRequest,
         result: CheckResult,
@@ -222,6 +242,12 @@ pub enum GameEvent {
     },
     SceneChanged {
         title: String,
+        /// What happens on the way there.
+        #[serde(default)]
+        way: String,
+        /// Whether the character has been there before.
+        #[serde(default)]
+        back: bool,
     },
     MapDrawn {
         name: String,
@@ -241,6 +267,18 @@ pub enum GameEvent {
     ItemLost {
         item: String,
         count: u32,
+    },
+    /// A record that ended the way the character wanted.
+    Settled {
+        kind: FactKind,
+        text: String,
+    },
+    Experience {
+        amount: u32,
+    },
+    LevelUp {
+        level: u8,
+        max_hp: i32,
     },
 }
 

@@ -8,7 +8,7 @@ use std::{
 use async_trait::async_trait;
 use serde::Serialize;
 use zar_ai::{AiError, Anthropic, Model, OpenAiCompat, Probe, Reply, Request, Usage, probe};
-use zar_rules::{About, Character};
+use zar_rules::{About, Character, Dice, Gender, Names};
 use zar_session::{
     GameEvent, GameState, JournalEdit, LiveEvent, PastTurn, PlayerView, check_input, run_turn,
 };
@@ -45,8 +45,16 @@ pub struct PlayedTurn {
 #[derive(Clone, Debug, Serialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum LiveMessage {
-    Text { text: String },
-    Game { event: GameEvent },
+    Text {
+        text: String,
+    },
+    Game {
+        event: GameEvent,
+    },
+    /// How things stand before the telling begins.
+    View {
+        view: Box<PlayerView>,
+    },
 }
 
 pub struct Service {
@@ -94,6 +102,17 @@ fn filled(text: &str) -> Result<&str, AppError> {
         "" => Err(AppError::new("empty_input")),
         text => Ok(text),
     }
+}
+
+/// A name for a new character.
+pub fn random_name(gender: Gender) -> String {
+    let names = Names::draw(&mut Dice::from_seed(rand::random()), &[]);
+    let woman = match gender {
+        Gender::Woman => true,
+        Gender::Man => false,
+        _ => rand::random(),
+    };
+    if woman { names.women } else { names.men }.swap_remove(0)
 }
 
 impl Service {
@@ -210,6 +229,10 @@ impl Service {
         self.change(id, |state| Ok(state.edit_journal(edit)?))
     }
 
+    pub fn wear(&self, id: i64, item: &str, on: bool) -> Result<PlayerView, AppError> {
+        self.change(id, |state| Ok(state.wear(item, on)?))
+    }
+
     pub async fn play(
         &self,
         id: i64,
@@ -235,6 +258,7 @@ impl Service {
             on_event(match e {
                 LiveEvent::Text(text) => LiveMessage::Text { text },
                 LiveEvent::Game(event) => LiveMessage::Game { event },
+                LiveEvent::View(view) => LiveMessage::View { view },
             });
         })
         .await;

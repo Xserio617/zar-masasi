@@ -105,6 +105,15 @@ pub struct Map {
     pub(crate) seen: Vec<bool>,
     pub(crate) player: Spot,
     pub(crate) people: Vec<Person>,
+    /// The title of the scene it belongs to. Empty in old saves.
+    #[serde(default)]
+    pub(crate) place: String,
+    /// The turn it was drawn in.
+    #[serde(default)]
+    pub(crate) drawn: u32,
+    /// The turn it was last put on the table in.
+    #[serde(default)]
+    pub(crate) since: u32,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
@@ -147,6 +156,9 @@ impl Map {
             seen: vec![false; size],
             player: Spot { x: 0, y: 0 },
             people: vec![],
+            place: String::new(),
+            drawn: 0,
+            since: 0,
         }
     }
 

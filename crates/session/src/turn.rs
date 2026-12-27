@@ -2,7 +2,7 @@ use zar_ai::{AiError, Item, Model, Reply, Stop, ToolResult, Usage};
 use zar_rules::{Dice, Life, Names, death_save, heal};
 
 use crate::{
-    GameEvent, GameState, PastTurn, chapter,
+    GameEvent, GameState, PastTurn, PlayerView, chapter,
     decide::{Deciding, Decision, Step},
     prompt,
 };
@@ -17,6 +17,8 @@ const MAX_RESTARTS: usize = 5;
 pub enum LiveEvent {
     Text(String),
     Game(GameEvent),
+    /// Everything has happened, but nothing is told yet.
+    View(Box<PlayerView>),
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -217,6 +219,10 @@ pub async fn run_turn(
         results = decided.carry_out(&mut state, &mut dice, history.len() as u32 + 1, &mut happened);
         decision = Some(decided);
     }
+
+    let mut view = state.player_view();
+    view.usage += before;
+    on_event(LiveEvent::View(Box::new(view)));
 
     let request = prompt::narrate(&state, history, input, note, decision.as_ref(), &results, &events);
     let reply = model

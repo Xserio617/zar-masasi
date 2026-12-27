@@ -10,6 +10,9 @@ use crate::{
     state::{fold, same_name},
 };
 
+/// How many maps are kept besides the one on the table.
+const MAX_PLACES: usize = 40;
+
 /// Every tool the DM has. There is none that takes a roll or a hit point total.
 pub(crate) fn specs() -> Vec<ToolSpec> {
     let text = || json!({"type": "string"});
@@ -64,8 +67,12 @@ pub(crate) fn specs() -> Vec<ToolSpec> {
         ),
         tool(
             "set_scene",
-            "Record where the character now is. The player sees it.",
-            json!({"title": text(), "description": text()}),
+            "Record where the character now is. The player sees it. A place on the list of places that have a map \
+             gets its map back by itself when title is that name, word for word.",
+            json!({"title": text(), "description": text(),
+                "way": {"type": "string", "description": "One or two sentences told to the player as you, in the \
+                        present tense: how they get there. They read it while the map changes"},
+                "with": {"type": "array", "items": text(), "description": "Who comes along, by name"}}),
             &[],
         ),
         tool(
@@ -113,7 +120,8 @@ pub(crate) fn specs() -> Vec<ToolSpec> {
         tool(
             "settle",
             "Close a record that is over, such as a promise kept or a quest finished.",
-            json!({"id": {"type": "integer"}}),
+            json!({"id": {"type": "integer"}, "achieved": {"type": "boolean",
+                "description": "Whether it ended the way the character wanted. The program rewards that"}}),
             &[],
         ),
         tool(
@@ -191,6 +199,8 @@ pub(crate) fn specs() -> Vec<ToolSpec> {
                 "type": "object",
                 "description": "Only when the outcome is uncertain. Add the skill whenever one fits",
                 "properties": {
+                    "lead": {"type": "string", "description": "One vivid sentence told to the player as you, in the \
+                        present tense: how they set about it. They read it before the die falls, so it ends open"},
                     "reason": {"type": "string", "description": "What is rolled for, short, in the player's language"},
                     "ability": {"type": "string", "enum": ["str", "dex", "con", "int", "wis", "cha"]},
                     "skill": {"type": "string", "enum": ["acrobatics", "animal_handling", "arcana", "athletics",
@@ -205,7 +215,7 @@ pub(crate) fn specs() -> Vec<ToolSpec> {
                     "failure": {"type": "string", "description":
                         "What stops them and what it costs. They do not get what they tried for"}
                 },
-                "required": ["reason", "ability", "difficulty", "mode", "success", "failure"],
+                "required": ["lead", "reason", "ability", "difficulty", "mode", "success", "failure"],
                 "additionalProperties": false
             },
             "outcome": {"type": "string",
@@ -276,6 +286,50 @@ fn paint(map: &mut Map, areas: &[Area]) -> Result<(), String> {
     Ok(())
 }
 
+/// Keeps the current map for when the character comes back.
+fn put_away(state: &mut GameState) {
+    let Some(mut map) = state.map.clone() else { return };
+    if map.place.is_empty() {
+        map.place.clone_from(&state.scene.title);
+    }
+    if map.place.trim().is_empty() {
+        return;
+    }
+    state.places.retain(|p| !same_name(&p.place, &map.place));
+    state.places.push(map);
+    if state.places.len() > MAX_PLACES {
+        state.places.remove(0);
+    }
+}
+
+/// Puts the map of the place the character goes to on the table, if there is
+/// one. Returns whether they have been there before.
+fn change_place(state: &mut GameState, title: &str, turn: u32) -> bool {
+    // A map drawn just before belongs to the place they are going to.
+    let ahead = state.map.as_ref().is_some_and(|m| m.drawn == turn);
+    if !ahead && state.map.as_ref().is_some_and(|m| same_name(&m.place, title)) {
+        return true;
+    }
+    let Some(at) = state.places.iter().position(|p| same_name(&p.place, title)) else {
+        if let Some(map) = state.map.as_mut().filter(|_| ahead) {
+            title.clone_into(&mut map.place);
+        }
+        return false;
+    };
+    let mut map = state.places.remove(at);
+    if !ahead {
+        put_away(state);
+    }
+    map.since = turn;
+    let title = fold(title);
+    map.people.retain(|p| {
+        let place = state.npcs.iter().find(|n| same_name(&n.name, &p.name)).map(|n| fold(n.place.trim()));
+        place.is_none_or(|place| !place.is_empty() && (place.contains(&title) || title.contains(&place)))
+    });
+    state.map = Some(map);
+    true
+}
+
 /// Works on a copy so that a refused change leaves the map as it was.
 fn change_map(
     state: &mut GameState,
@@ -312,6 +366,10 @@ struct NpcInput {
 struct SceneInput {
     title: String,
     description: String,
+    #[serde(default)]
+    way: String,
+    #[serde(default)]
+    with: Vec<String>,
 }
 
 #[derive(Deserialize)]
@@ -324,6 +382,14 @@ struct SecretInput {
 #[serde(deny_unknown_fields)]
 struct RevealInput {
     id: u32,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct SettleInput {
+    id: u32,
+    #[serde(default)]
+    achieved: bool,
 }
 
 #[derive(Deserialize)]
@@ -448,10 +514,25 @@ pub(crate) fn apply(
             Ok((format!("Saved {name}."), Some(GameEvent::NpcChanged { name })))
         }
         "set_scene" => {
-            let SceneInput { title, description } = parse(input)?;
+            let SceneInput { title, description, way, with } = parse(input)?;
             let title = filled(&title, "title")?;
+            let moved = !same_name(state.scene.title.trim(), &title);
+            for name in &with {
+                let known = state.npcs.iter_mut().find(|n| n.alive && same_name(&n.name, name.trim()));
+                known.into_iter().for_each(|n| n.place.clone_from(&title));
+            }
+            let back = moved && change_place(state, &title, turn);
+            if let Some(map) = state.map.as_mut().filter(|_| back) {
+                let player = state.character.name.clone();
+                for npc in state.npcs.iter().filter(|n| with.iter().any(|w| same_name(w.trim(), &n.name))) {
+                    if npc.alive && !map.people.iter().any(|p| same_name(&p.name, &npc.name)) {
+                        map.approach(&npc.name, &player, &player);
+                    }
+                }
+            }
             state.scene = Scene { title: title.clone(), description };
-            Ok(("Scene saved.".to_owned(), Some(GameEvent::SceneChanged { title })))
+            let way = way.trim().to_owned();
+            Ok(("Scene saved.".to_owned(), moved.then_some(GameEvent::SceneChanged { title, way, back })))
         }
         "record_secret" => {
             let SecretInput { text } = parse(input)?;
@@ -519,6 +600,7 @@ pub(crate) fn apply(
                 let at = c.story_items.iter().position(|i| count == 1 && same_name(&i.name, item.trim()));
                 c.story_items.remove(at.ok_or_else(missing)?).name
             };
+            c.check_gear();
             Ok((format!("Took {count} {item} out of the bag."), Some(GameEvent::ItemLost { item, count })))
         }
         "remember" => {
@@ -532,14 +614,22 @@ pub(crate) fn apply(
             Ok((format!("Recorded with id {id}."), None))
         }
         "settle" => {
-            let RevealInput { id } = parse(input)?;
+            let SettleInput { id, achieved } = parse(input)?;
             let fact = state.facts.iter_mut().find(|f| f.id == id && f.open);
-            fact.ok_or("there is no open record with that id")?.open = false;
-            Ok(("Settled.".to_owned(), None))
+            let fact = fact.ok_or("there is no open record with that id")?;
+            fact.open = false;
+            // What begins and ends in the same breath was no task.
+            let earned = achieved && fact.turn < turn;
+            let event = earned.then(|| GameEvent::Settled { kind: fact.kind, text: fact.text.clone() });
+            Ok(("Settled.".to_owned(), event))
         }
         "draw_map" => {
             let input: MapInput = parse(input)?;
             let name = filled(&input.name, "name")?;
+            if state.map.as_ref().is_some_and(|m| m.since == turn && m.drawn != turn) {
+                let text = "This place already has its map, which stays. Use paint_map for what changed.";
+                return Ok((text.to_owned(), None));
+            }
             if !(1..=MAX_WIDTH).contains(&input.width) || !(1..=MAX_HEIGHT).contains(&input.height) {
                 return Err(format!("the map may be at most {MAX_WIDTH} wide and {MAX_HEIGHT} high"));
             }
@@ -555,6 +645,11 @@ pub(crate) fn apply(
             }
             map.check_places()?;
             map.look();
+            if state.map.as_ref().is_some_and(|m| m.drawn != turn) {
+                put_away(state);
+            }
+            map.place.clone_from(&state.scene.title);
+            (map.drawn, map.since) = (turn, turn);
             state.map = Some(map);
             Ok(("Map drawn.".to_owned(), Some(GameEvent::MapDrawn { name })))
         }

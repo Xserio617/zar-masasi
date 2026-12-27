@@ -1,11 +1,11 @@
 use tauri::{State, ipc::Channel};
-use zar_rules::About;
+use zar_rules::{About, Gender};
 use zar_session::{JournalEdit, PlayerView};
 use zar_storage::{AdventureInfo, Settings};
 
 use crate::{
     error::AppError,
-    service::{LiveMessage, OpenAdventure, PlayedTurn, Service, Setup},
+    service::{LiveMessage, OpenAdventure, PlayedTurn, Service, Setup, random_name as draw_name},
 };
 
 /// Holds the error instead when the database could not be opened, so that the
@@ -61,6 +61,16 @@ pub fn open_adventure(app: State<'_, App>, id: i64) -> Result<OpenAdventure, App
 #[tauri::command(async)]
 pub fn edit_journal(app: State<'_, App>, id: i64, edit: JournalEdit) -> Result<PlayerView, AppError> {
     app.service()?.edit_journal(id, edit)
+}
+
+#[tauri::command(async)]
+pub fn wear(app: State<'_, App>, id: i64, item: String, on: bool) -> Result<PlayerView, AppError> {
+    app.service()?.wear(id, &item, on)
+}
+
+#[tauri::command]
+pub fn random_name(gender: Gender) -> String {
+    draw_name(gender)
 }
 
 #[tauri::command]

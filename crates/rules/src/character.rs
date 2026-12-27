@@ -1,5 +1,7 @@
 use serde::{Deserialize, Serialize};
 
+use crate::{Worn, gear::starting_gear};
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Ability {
@@ -229,6 +231,8 @@ pub struct Character {
     pub species: String,
     pub class: String,
     pub level: u8,
+    #[serde(default)]
+    pub xp: u32,
     pub abilities: Abilities,
     pub skills: Vec<Skill>,
     pub hp: i32,
@@ -239,6 +243,9 @@ pub struct Character {
     pub items: Vec<Item>,
     #[serde(default)]
     pub story_items: Vec<StoryItem>,
+    /// What is worn or held. Saves from before that start as a new character does.
+    #[serde(default = "starting_gear")]
+    pub worn: Vec<Worn>,
 }
 
 impl Character {
@@ -250,6 +257,7 @@ impl Character {
             species: "Human".to_owned(),
             class: "Fighter".to_owned(),
             level: 1,
+            xp: 0,
             abilities: Abilities { str: 17, dex: 13, con: 15, int: 8, wis: 12, cha: 10 },
             skills: vec![Skill::Athletics, Skill::Intimidation, Skill::Perception, Skill::Survival],
             hp: 12,
@@ -267,6 +275,7 @@ impl Character {
             .map(|(kind, count)| Item { kind, count })
             .into(),
             story_items: vec![],
+            worn: starting_gear(),
         }
     }
 

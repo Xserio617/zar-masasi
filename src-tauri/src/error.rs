@@ -1,5 +1,6 @@
 use serde::Serialize;
 use zar_ai::AiError;
+use zar_rules::RuleError;
 use zar_session::{EditError, TurnError};
 use zar_storage::StoreError;
 
@@ -55,6 +56,13 @@ impl From<EditError> for AppError {
             EditError::Empty => "empty_input",
             EditError::TooLong => "input_too_long",
         })
+    }
+}
+
+/// Only dressing the character can fail like this here.
+impl From<RuleError> for AppError {
+    fn from(e: RuleError) -> Self {
+        Self::new(if e == RuleError::NotInBag { "no_record" } else { "not_wearable" })
     }
 }
 

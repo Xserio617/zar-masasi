@@ -1,0 +1,120 @@
+//! What the character wears and holds.
+
+use serde::{Deserialize, Serialize};
+
+use crate::{Ability, Character, ItemIcon, ItemKind, RollMode, RuleError, Skill};
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Slot {
+    Head,
+    Neck,
+    Back,
+    Body,
+    MainHand,
+    OffHand,
+    Ring,
+    Belt,
+}
+
+/// Something in its place on the body. It stays in the bag's lists as well.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Worn {
+    pub slot: Slot,
+    /// The name of the kind, or of the story item.
+    pub item: String,
+}
+
+pub(crate) fn starting_gear() -> Vec<Worn> {
+    [(Slot::Body, "chain_mail"), (Slot::MainHand, "greatsword"), (Slot::Back, "dungeoneers_pack")]
+        .map(|(slot, item)| Worn { slot, item: item.to_owned() })
+        .into()
+}
+
+fn same(a: &str, b: &str) -> bool {
+    let fold = |text: &str| text.replace(['ı', 'İ', 'I'], "i").to_lowercase();
+    fold(a) == fold(b)
+}
+
+impl ItemKind {
+    pub fn slot(self) -> Option<Slot> {
+        match self {
+            Self::ChainMail => Some(Slot::Body),
+            Self::Greatsword | Self::Flail | Self::Javelin => Some(Slot::MainHand),
+            Self::DungeoneersPack => Some(Slot::Back),
+            Self::Gold => None,
+        }
+    }
+}
+
+impl ItemIcon {
+    /// Story items go where their picture belongs. It changes nothing else.
+    pub fn slot(self) -> Option<Slot> {
+        match self {
+            Self::Mask => Some(Slot::Head),
+            Self::Amulet => Some(Slot::Neck),
+            Self::Cloth => Some(Slot::Back),
+            Self::Blade => Some(Slot::MainHand),
+            Self::Shield | Self::Torch => Some(Slot::OffHand),
+            Self::Ring => Some(Slot::Ring),
+            Self::Pouch | Self::Potion | Self::Rope | Self::Tool | Self::Key | Self::Herb | Self::Drink => {
+                Some(Slot::Belt)
+            }
+            _ => None,
+        }
+    }
+}
+
+impl Character {
+    fn wears(&self, kind: ItemKind) -> bool {
+        self.worn.iter().any(|w| w.item == kind.name())
+    }
+
+    /// The name on record and the place of something in the bag.
+    fn find(&self, item: &str) -> Option<(String, Option<Slot>)> {
+        let kind = self.items.iter().map(|i| i.kind).find(|k| same(k.name(), item));
+        let story = || self.story_items.iter().find(|i| same(&i.name, item));
+        kind.map(|k| (k.name().to_owned(), k.slot()))
+            .or_else(|| story().map(|i| (i.name.clone(), i.icon.slot())))
+    }
+
+    /// Where something in the bag would go on the body.
+    pub fn slot_of(&self, item: &str) -> Option<Slot> {
+        self.find(item.trim())?.1
+    }
+
+    /// Takes off what is no longer in the bag and works out the armour class.
+    pub fn check_gear(&mut self) {
+        let worn = std::mem::take(&mut self.worn);
+        self.worn = worn.into_iter().filter(|w| self.find(&w.item).is_some()).collect();
+        let bare = 10 + self.modifier(Ability::Dex);
+        self.ac = if self.wears(ItemKind::ChainMail) { 16 } else { bare.clamp(0, 30) as u8 };
+    }
+
+    /// Chain mail is loud, which costs one step on the way from advantage to
+    /// disadvantage.
+    pub fn roll_mode(&self, skill: Option<Skill>, mode: RollMode) -> RollMode {
+        if skill != Some(Skill::Stealth) || !self.wears(ItemKind::ChainMail) {
+            return mode;
+        }
+        if mode == RollMode::Advantage { RollMode::Normal } else { RollMode::Disadvantage }
+    }
+}
+
+/// Puts something from the bag in its place. What was there goes back.
+pub fn put_on(c: &mut Character, item: &str) -> Result<(), RuleError> {
+    let (item, slot) = c.find(item.trim()).ok_or(RuleError::NotInBag)?;
+    let slot = slot.ok_or(RuleError::NotWearable)?;
+    let two_handed = ItemKind::Greatsword.name();
+    let hands = (item == two_handed && slot == Slot::MainHand)
+        || (slot == Slot::OffHand && c.wears(ItemKind::Greatsword));
+    c.worn.retain(|w| w.slot != slot && !(hands && matches!(w.slot, Slot::MainHand | Slot::OffHand)));
+    c.worn.push(Worn { slot, item });
+    c.check_gear();
+    Ok(())
+}
+
+pub fn take_off(c: &mut Character, slot: Slot) {
+    c.worn.retain(|w| w.slot != slot);
+    c.check_gear();
+}

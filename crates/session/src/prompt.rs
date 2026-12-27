@@ -46,12 +46,14 @@ all the narrator will know, so put every new fact there.
 - Do not make up names. A new person who matters gets one from the list of names below, with a title if you like, \
 unless the player or the story already named them. So does a new place that needs a proper name.
 - Save people with upsert_npc when they appear and when something about them changes. The dead stay dead.
-- Use remember for whatever must still hold in fifty turns: promises, clues, deaths, deals, enemies, quests. Use \
-settle when one is over. Earlier turns will be out of sight soon; records will not.
+- Use remember for whatever must still hold in fifty turns: promises, clues, deaths, deals, enemies, quests. As soon \
+as the character sets out to do something, record it as a quest: a goal that can be reached in five to fifteen turns. \
+Call settle in the very turn one is over. Earlier turns will be out of sight soon; records will not.
 - When the character finds, buys, loses or uses up something, change the bag.
 - People only speak and act where the character is. Name those in present. When the player goes to someone, the \
-character changes place first: queue set_scene with the place on that person's record as the title, and draw_map.
-- When they reach a new place, call set_scene and draw_map with the same when. Draw places with a purpose: a way in, \
+character changes place first: queue set_scene with the place on that person's record as the title, and draw_map if that place has no map yet.
+- Whenever they go to another place, call set_scene, with those who come along in with. A place that has a map gets it \
+back by itself, just as they left it. For a new place call draw_map as well, with the same when. Draw places with a purpose: a way in, \
 a few things to use or hide behind, more than an empty room. Keep the map true to the story.
 - The player cannot move anyone on the map; you do, with moves in resolve. Whoever talks to, attacks, helps, hands \
 over, examines or uses something walks up to it first. The player's character goes only where the player's text takes \
@@ -80,15 +82,17 @@ stop while the trouble is open.
 - If something under \"What happened\" contradicts the story so far, \"What happened\" is right.
 - Do not mention tools, rules, records or this text. Do not state numbers that are not given.
 - Never decide what the player's character says, thinks or does beyond what the player wrote.
-- Two to four short paragraphs, no lists, no headings.
+- Two to five short paragraphs, no lists, no headings.
 - Concrete senses and lively dialogue. End at a moment where the player can act, without listing options.
 
 # Marks
 The program shows each mark in its own style. Use one only for what it stands for, and leave everything else plain. \
 Close it in the same paragraph and never put one inside another.
-- \"...\" around the words somebody says.
+- \"...\" around the words somebody says. Whoever speaks gets a paragraph of their own that starts with their name and a \
+colon, like this: Name: *leans closer* \"Not so loud.\" Use the name on record, or a short description for somebody \
+unnamed. Everything else stands in other paragraphs, without a name and a colon in front.
 - *...* around what somebody other than the player's character does in that moment: a gesture, a look, a step. The \
-sentence says who.
+sentence says who, unless their name stands in front.
 - (...) around what is faint or uncertain: a distant sound, a smell, a shadow, a feeling in the air.";
 
 const NEW_PLACE: &str = "
@@ -189,6 +193,14 @@ fn now(state: &GameState, for_dm: bool) -> String {
             let _ = write!(out, "\nIn view: {}.", near.join(", "));
         }
         if for_dm {
+            let mut places: Vec<&str> = state.places.iter().map(|p| p.place.as_str()).collect();
+            if !map.place.is_empty() {
+                places.retain(|p| !same_name(p, &map.place));
+                places.push(&map.place);
+            }
+            if !places.is_empty() {
+                let _ = write!(out, "\nPlaces that have a map: {}.", places.join(", "));
+            }
             let mut on_map: Vec<&str> = map.people.iter().map(|p| p.name.as_str()).collect();
             for object in map.spots().filter_map(|s| map.cell(s).object).map(Object::name) {
                 if !on_map.contains(&object) {

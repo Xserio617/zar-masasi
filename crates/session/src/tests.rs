@@ -105,7 +105,7 @@ fn blank_texts_refused() {
 fn scene_changes() {
     let mut s = state();
     let (_, e) = run(&mut s, "set_scene", json!({"title":"Fener","description":"Rüzgârlı"})).unwrap();
-    assert_eq!(e, Some(GameEvent::SceneChanged { title: "Fener".into() }));
+    assert_eq!(e, Some(GameEvent::SceneChanged { title: "Fener".into(), way: String::new(), back: false }));
     assert_eq!(s.scene.description, "Rüzgârlı");
 }
 
@@ -230,7 +230,7 @@ fn records_keep_their_turn_and_can_be_settled() {
 #[test]
 fn saves_from_the_first_plan_open() {
     let mut old = serde_json::to_value(state()).unwrap();
-    for field in ["facts", "chapters", "summarized"] {
+    for field in ["facts", "chapters", "summarized", "places"] {
         old.as_object_mut().unwrap().remove(field).expect(field);
     }
     old["character"].as_object_mut().unwrap().remove("story_items").unwrap();

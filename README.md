@@ -44,7 +44,7 @@ Rust, Node.js ve [Tauri'nin ön koşulları](https://v2.tauri.app/start/prerequi
     cargo test --workspace # kural, oturum ve kayıt testleri
     npm run tauri build    # kurulum dosyası: target/release/bundle/nsis
 
-Karolar `assets/tiles` içindeki betikle Aseprite'ta çizilir.
+Karolar `assets/tiles` içindeki betikle Aseprite'ta çizilir. Eşyalar ve kukla `assets/items` içindeki betikle Blender'da modellenip render alınır.
 
 ## Lisans
 

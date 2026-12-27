@@ -1,7 +1,7 @@
 import { expect, test } from 'vitest'
+import items from '../../src/assets/items.json'
 import tiles from '../../src/assets/tiles.json'
 import { slotOf } from '../../src/lib/gear'
-import { hasIcon } from '../../src/lib/tiles'
 import { en, t, tr } from '../../src/lib/i18n'
 
 const codes = `missing_key invalid_key model_not_found no_credit rate_limited overloaded bad_request network
@@ -15,7 +15,7 @@ test('both languages have the same texts', () => {
 
 test('every error code and drawing has a text', () => {
   // Names with a colon are edges and variants of another drawing.
-  const names = Object.keys(tiles).filter((n) => !n.includes(':') && n !== 'fog')
+  const names = Object.keys({ ...tiles, ...items }).filter((n) => !n.includes(':') && n !== 'fog')
   for (const key of [...codes.map((c) => `error.${c}`), ...names.map((n) => `tile.${n}`)]) {
     expect(tr, key).toHaveProperty([key])
   }
@@ -26,7 +26,7 @@ test('everything the game can hand out has a text and a place', () => {
     dagger shortbow arrows quarterstaff mace thieves_tools holy_symbol spellbook burglars_pack scholars_pack priests_pack`
   for (const kind of kinds.split(/\s+/)) {
     for (const group of ['tile', 'about', 'sort']) expect(tr).toHaveProperty([`${group}.${kind}`])
-    expect(hasIcon(kind), kind).toBe(true)
+    expect(items, kind).toHaveProperty([kind])
     if (kind !== 'arrows') expect(slotOf(kind), kind).toBeTruthy()
   }
 })

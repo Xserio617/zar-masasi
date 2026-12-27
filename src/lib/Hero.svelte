@@ -1,5 +1,5 @@
 <script lang="ts">
-  import picture from '../assets/hero.png'
+  import picture from '../assets/hero.webp'
   import type { Character } from './api'
   import { LAYER_COUNT, layersOf } from './gear'
 
@@ -35,6 +35,5 @@
     position: absolute;
     inset: 0;
     background-size: calc(var(--count) * 100%) 100%;
-    image-rendering: pixelated;
   }
 </style>

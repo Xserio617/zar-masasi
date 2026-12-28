@@ -7,13 +7,15 @@ use zar_rules::{Character, Dice, Item, Life, Monster, Strike, fair, foes_allowed
 use crate::{
     GameState, Lang, Person, Spot,
     arena::Arena,
-    party,
+    bonds, party,
     state::same_name,
     words::{self, say},
 };
 
 /// Entries of the log that are kept.
 const MAX_LOG: usize = 80;
+/// What a fight won together is worth to a companion.
+const SIDE_BY_SIDE: i32 = 4;
 /// How far away new foes come in, if there is room.
 const COMES_IN: std::ops::RangeInclusive<usize> = 3..=5;
 
@@ -507,9 +509,16 @@ pub fn fight_act(
     }
     if fight.result.is_some() {
         for npc in &mut after.npcs {
-            npc.alive &= !fight.foes.iter().any(|f| f.fate == Fate::Down && same_name(&f.name, &npc.name));
+            let Some(foe) = fight.foes.iter().find(|f| same_name(&f.name, &npc.name)) else { continue };
+            npc.alive &= foe.fate != Fate::Down;
+            npc.bond.attacked();
         }
         party::settle(&mut after);
+        if fight.result == Some(Outcome::Won) {
+            for name in party::ready(&after) {
+                bonds::reward(&mut after, &name, SIDE_BY_SIDE);
+            }
+        }
     }
     fight.log.extend(events.iter().cloned());
     let old = fight.log.len().saturating_sub(MAX_LOG);

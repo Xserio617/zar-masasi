@@ -76,12 +76,13 @@ pub(crate) fn person(n: &Npc, lang: Lang) -> String {
     let dead = if n.alive { "" } else { lang.pick(" (ÖLÜ)", " (DEAD)") };
     say!(
         lang,
-        "{}{dead}. Yeri: {}. Tavrı: {}. {}",
-        "{}{dead}. Place: {}. Attitude: {}. {}",
+        "{}{dead}. Yeri: {}. Tavrı: {}. {}{}",
+        "{}{dead}. Place: {}. Attitude: {}. {}{}",
         n.name,
         n.place,
         n.attitude,
-        n.note
+        n.note,
+        if n.alive { n.bond.describe(lang) } else { String::new() }
     )
 }
 

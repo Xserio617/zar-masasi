@@ -1,6 +1,6 @@
 import type { Channel } from '@tauri-apps/api/core'
 import { mockIPC } from '@tauri-apps/api/mocks'
-import type { LiveMessage, MapView, PlayerView, SavedTurn } from '../../src/lib/api'
+import type { Bond, LiveMessage, MapView, PlayerView, SavedTurn } from '../../src/lib/api'
 
 // jsdom has no layout, so nothing ever changes its size.
 globalThis.ResizeObserver ??= class {
@@ -43,6 +43,16 @@ export const map: MapView = {
   people: [{ name: 'Reis', x: 1, y: 1, alive: true }],
 }
 
+export const bond = (change: Partial<Bond> = {}): Bond => ({
+  closeness: 0,
+  pace: 100,
+  mood: 50,
+  tie: 'stranger',
+  romance: false,
+  mourns: null,
+  ...change,
+})
+
 export const view = (change: Partial<PlayerView> = {}): PlayerView => ({
   character: {
     name: 'Brynora',
@@ -66,7 +76,7 @@ export const view = (change: Partial<PlayerView> = {}): PlayerView => ({
     worn: [{ slot: 'main_hand', item: 'greatsword' }],
   },
   scene: { title: 'Fener Yokuşu', description: 'Rüzgârlı' },
-  npcs: [{ name: 'Garric', place: 'Liman', attitude: 'Borçlu', note: 'Topallıyor', alive: false }],
+  npcs: [{ name: 'Garric', place: 'Liman', attitude: 'Borçlu', note: 'Topallıyor', alive: false, bond: bond() }],
   party: [],
   revealed: ['Sandık sahte'],
   facts: [
@@ -76,6 +86,7 @@ export const view = (change: Partial<PlayerView> = {}): PlayerView => ({
   chapters: [{ last_turn: 30, text: 'Limana vardın.' }],
   map,
   progress: { have: 90, need: 300, part: 30 },
+  fallen: [],
   usage: { input_tokens: 41200, output_tokens: 5130, cached_tokens: 30000 },
   ...change,
 })

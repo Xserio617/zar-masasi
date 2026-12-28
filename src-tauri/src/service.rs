@@ -10,8 +10,8 @@ use serde::Serialize;
 use zar_ai::{AiError, Anthropic, Model, OpenAiCompat, Probe, Reply, Request, Usage, probe};
 use zar_rules::{About, Character, Class, Dice, Gender, Names, Species};
 use zar_session::{
-    FightAction, FightEvent, GameEvent, GameState, JournalEdit, LiveEvent, PastTurn, PlayerView, check_input,
-    fight_act, run_turn,
+    FightAction, FightEvent, GameEvent, GameState, Heir, JournalEdit, LiveEvent, PastTurn, PlayerView,
+    check_input, fight_act, run_turn,
 };
 use zar_storage::{AdventureInfo, ProviderKind, SavedTurn, Settings, Store};
 
@@ -112,6 +112,15 @@ fn filled(text: &str) -> Result<&str, AppError> {
     }
 }
 
+/// What the player wrote about a character, if it is not too long.
+fn described(about: About) -> Result<About, AppError> {
+    let short = |text: String| match text.trim() {
+        text if text.chars().count() > MAX_ABOUT => Err(AppError::new("input_too_long")),
+        text => Ok(text.to_owned()),
+    };
+    Ok(About { personality: short(about.personality)?, past: short(about.past)?, ..about })
+}
+
 /// A name for a new character.
 pub fn random_name(gender: Gender) -> String {
     let names = Names::draw(&mut Dice::from_seed(rand::random()), &[]);
@@ -201,12 +210,7 @@ impl Service {
         let mut store = lock(&self.store);
         let settings = store.settings()?.ok_or(AppError::new("missing_setup"))?;
         let (title, name) = (filled(title)?, filled(character)?);
-        let short = |text: String| match text.trim() {
-            text if text.chars().count() > MAX_ABOUT => Err(AppError::new("input_too_long")),
-            text => Ok(text.to_owned()),
-        };
-        let about = About { personality: short(about.personality)?, past: short(about.past)?, ..about };
-        let character = Character { about, ..Character::create(name, species, class) };
+        let character = Character { about: described(about)?, ..Character::create(name, species, class) };
         let state = GameState::new(settings.lang, premise.trim(), character);
         Ok(store.create(title, &state)?)
     }
@@ -246,6 +250,19 @@ impl Service {
 
     pub fn wear(&self, id: i64, item: &str, on: bool) -> Result<PlayerView, AppError> {
         self.change(id, |state| Ok(state.wear(item, on)?))
+    }
+
+    /// Goes on with somebody else after the hero has died.
+    pub fn succeed(&self, id: i64, mut heir: Heir) -> Result<PlayerView, AppError> {
+        if let Heir::New { about, .. } = &mut heir {
+            *about = described(std::mem::take(about))?;
+        }
+        let _playing = self.start_playing(id)?;
+        let mut store = lock(&self.store);
+        let (mut state, turns, _) = store.load(id)?;
+        state.succeed(heir, turns.last().map_or(0, |t| t.no))?;
+        store.save_state(id, &state)?;
+        Ok(state.player_view())
     }
 
     pub fn fight(&self, id: i64, action: &FightAction) -> Result<FoughtTurn, AppError> {

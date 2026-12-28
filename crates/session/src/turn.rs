@@ -2,7 +2,7 @@ use zar_ai::{AiError, Item, Model, Reply, Stop, ToolResult, Usage};
 use zar_rules::{Dice, Life, Names, death_save, heal};
 
 use crate::{
-    GameEvent, GameState, PastTurn, PlayerView, chapter,
+    GameEvent, GameState, PastTurn, PlayerView, bonds, chapter,
     decide::{Deciding, Decision, Step},
     fight, party, prompt,
     words::say,
@@ -57,7 +57,7 @@ pub enum TurnError {
 
 /// What the engine settles before the model speaks.
 fn open_turn(state: &mut GameState, dice: &mut Dice) -> (Option<String>, Option<GameEvent>) {
-    let lang = state.lang;
+    let (lang, alone) = (state.lang, state.party.is_empty());
     let c = &mut state.character;
     match c.life {
         Life::Dying { .. } => {
@@ -68,6 +68,10 @@ fn open_turn(state: &mut GameState, dice: &mut Dice) -> (Option<String>, Option<
                 Life::Stable => {
                     lang.pick("Artık ölmüyor ama hâlâ baygın.", "They are stable but still unconscious.")
                 }
+                Life::Dead if !alone => lang.pick(
+                    "Ölüyor. Sonunu ve yanındaki yoldaşlarını anlat; hikâye onlarla sürecek.",
+                    "They die. Narrate their end and the companions beside them; the story goes on with those.",
+                ),
                 Life::Dead => lang.pick(
                     "Ölüyor. Sonunu anlat; hikâye burada bitiyor.",
                     "They die. Narrate their end; the story finishes here.",
@@ -226,10 +230,12 @@ pub async fn run_turn(
         events.push(event);
     };
     party::welcome(&mut state, seed);
+    bonds::time_passes(&mut state);
+    let entry = state.opening.take();
     let ended = fight::wrap_up(&mut state);
     let (note, opening) = open_turn(&mut state, &mut dice);
     opening.into_iter().for_each(&mut happened);
-    let note = ended.into_iter().chain(note).reduce(|a, b| format!("{a}\n{b}"));
+    let note = entry.into_iter().chain(ended).chain(note).reduce(|a, b| format!("{a}\n{b}"));
     let note = note.as_deref();
 
     let mut decision = None;

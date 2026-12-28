@@ -216,6 +216,8 @@ async fn whoever_wins_gains_experience_and_named_dead_stay_dead() {
         attitude: "".into(),
         note: "".into(),
         alive: true,
+        adult: None,
+        bond: Bond::default(),
     });
     let seed = (0..).find(|&seed| {
         let mut t = s.clone();

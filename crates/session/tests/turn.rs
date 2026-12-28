@@ -89,6 +89,8 @@ fn npc(name: &str) -> Npc {
         attitude: "gergin".into(),
         note: "topallar".into(),
         alive: true,
+        adult: None,
+        bond: Bond::default(),
     }
 }
 fn results(r: &Request) -> Vec<ToolResult> {

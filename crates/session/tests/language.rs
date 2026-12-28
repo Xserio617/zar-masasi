@@ -54,7 +54,15 @@ fn game(lang: Lang) -> GameState {
     s.scene = Scene { title: "Inn".into(), description: "XX".into() };
     for (name, place, alive) in [("Garric", "Inn", true), ("Mirena", "Dock", true), ("Bram", "Dock", false)] {
         let (name, place) = (name.into(), place.into());
-        s.npcs.push(Npc { name, place, attitude: "XX".into(), note: "XX".into(), alive });
+        s.npcs.push(Npc {
+            name,
+            place,
+            attitude: "XX".into(),
+            note: "XX".into(),
+            alive,
+            adult: None,
+            bond: Bond::default(),
+        });
     }
     s.facts.push(Fact { id: 1, turn: 1, kind: FactKind::Quest, text: "XX".into(), open: true });
     s.facts.push(Fact { id: 2, turn: 1, kind: FactKind::Clue, text: "XX".into(), open: false });

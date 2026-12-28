@@ -1,5 +1,6 @@
 <script lang="ts">
   import Bag from './Bag.svelte'
+  import Bond from './Bond.svelte'
   import Token from './Token.svelte'
   import type { Ability, GameEvent, JournalEdit, Lang, PlayerView } from './api'
   import { label, t } from './i18n'
@@ -29,6 +30,7 @@
   const c = $derived(view.character)
   /** Everybody met who does not travel along. */
   const others = $derived(view.npcs.filter((n) => !view.party.some((p) => p.character.name === n.name)))
+  const bondOf = (name: string) => view.npcs.find((n) => n.name === name)?.bond
   const who = $derived([
     ...(c.about.gender === 'open' ? [] : [label(lang, 'gender', c.about.gender).toLocaleLowerCase(lang)]),
     ...(c.about.age === null ? [] : [t(lang, 'sheet.age', { age: c.about.age })]),
@@ -131,11 +133,13 @@
     <ul class="lines people">
       {#each view.party as p (p.character.name)}
         {const f = $derived(p.character)}
+        {const bond = $derived(bondOf(f.name))}
         <li>
           <Token {lang} name={f.name} colour={colourOf(f.name)} friend />
           <div>
             <b>{f.name}</b>
             <p>{t(lang, 'party.class', { species: label(lang, 'species', f.species), name: label(lang, 'class', f.class), level: f.level, ac: f.ac })}</p>
+            {#if bond}<Bond {lang} {bond} />{/if}
             <p class="manner">{p.manner[0]?.toLocaleUpperCase(lang)}{p.manner.slice(1)}.</p>
             {#each p.told as part}<p>{part}</p>{/each}
             {#if p.more}<p class="manner">{t(lang, p.told.length ? 'party.more' : 'party.silent')}</p>{/if}
@@ -148,6 +152,7 @@
           <div>
           <b>{n.name}</b>{#if !n.alive}&nbsp;({t(lang, 'people.dead')}){/if}
           <p>{[n.place, n.attitude, n.note].filter((s) => s.trim()).map((s) => s.replace(/\.$/, '')).join('. ')}</p>
+          {#if n.alive}<Bond {lang} bond={n.bond} />{/if}
           </div>
         </li>
       {:else}
@@ -281,6 +286,10 @@
   .people li {
     display: flex;
     gap: 12px;
+  }
+  .people li > div {
+    flex: 1;
+    min-width: 0;
   }
   .lines li + li {
     padding-top: 12px;

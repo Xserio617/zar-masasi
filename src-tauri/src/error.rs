@@ -1,7 +1,7 @@
 use serde::Serialize;
 use zar_ai::AiError;
 use zar_rules::RuleError;
-use zar_session::{EditError, FightError, TurnError};
+use zar_session::{EditError, FightError, HeirError, TurnError};
 use zar_storage::StoreError;
 
 /// What the interface gets when something fails: a code it has a text for.
@@ -53,6 +53,16 @@ impl From<TurnError> for AppError {
 impl From<FightError> for AppError {
     fn from(_: FightError) -> Self {
         Self::new("not_now")
+    }
+}
+
+impl From<HeirError> for AppError {
+    fn from(e: HeirError) -> Self {
+        Self::new(match e {
+            HeirError::NoName => "empty_input",
+            HeirError::NameTaken => "name_taken",
+            HeirError::Alive | HeirError::NobodyLeft | HeirError::NotFound => "not_now",
+        })
     }
 }
 

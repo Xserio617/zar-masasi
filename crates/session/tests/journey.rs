@@ -80,7 +80,15 @@ fn hero() -> GameState {
     GameState::new(Lang::En, "Liman", Character::starter("Ada"))
 }
 fn npc(name: &str, place: &str) -> Npc {
-    Npc { name: name.into(), place: place.into(), attitude: "".into(), note: "".into(), alive: true }
+    Npc {
+        name: name.into(),
+        place: place.into(),
+        attitude: "".into(),
+        note: "".into(),
+        alive: true,
+        adult: None,
+        bond: Bond::default(),
+    }
 }
 fn ground(s: &GameState) -> &'static str {
     s.player_view().map.unwrap().cells[0].unwrap().ground.name()

@@ -83,6 +83,16 @@
     </div>
   {:else if e.type === 'left'}
     <p class="note"><Icon name="thing_cloth" scale={1} /><span>{t(lang, 'party.left', { name: e.name })}</span></p>
+  {:else if e.type === 'bond' && e.change}
+    <p class={['note', { hurt: e.change < 0 }]}>
+      <Icon name="ui:heart" scale={1} />
+      <span><b>{t(lang, e.change > 0 ? 'bond.closer' : 'bond.apart', { name: e.name, points: Math.abs(e.change) })}</b> {e.reason}</span>
+    </p>
+  {:else if e.type === 'romance'}
+    <div class="gift done">
+      <Icon name="ui:heart" />
+      <div>{t(lang, 'bond.love')} <strong>{t(lang, e.begins ? 'bond.begins' : 'bond.ends', { name: e.name })}</strong></div>
+    </div>
   {:else if e.type === 'story_told'}
     <p class="note"><Icon name="thing_book" scale={1} /><span><b>{t(lang, 'party.told', { name: e.name })}.</b> {e.text}</span></p>
   {:else if e.type === 'rested'}

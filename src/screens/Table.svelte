@@ -11,9 +11,11 @@
   import Speech from '../lib/Speech.svelte'
   import Status from '../lib/Status.svelte'
   import Sheet from '../lib/Sheet.svelte'
+  import HeirChoice from '../lib/Heir.svelte'
   import {
     type FightEvent,
     type GameEvent,
+    type Heir,
     type JournalEdit,
     type Lang,
     type PlayerView,
@@ -21,6 +23,7 @@
     codeOf,
     editJournal,
     openAdventure,
+    succeed,
     takeTurn,
     wear,
   } from '../lib/api'
@@ -69,6 +72,11 @@
 
   const life = $derived(view?.character.life)
   const over = $derived(life === 'dead' && !live)
+  /** Whether the player is picking who goes on. */
+  let choosing = $state(false)
+  let changing = $state(false)
+  /** Whom the player played in a turn. */
+  const heroOf = (no: number) => view?.fallen.find((f) => no <= f.last_turn)?.name ?? view?.character.name ?? ''
   const names = $derived([...(view?.npcs ?? []), ...(view?.map?.people ?? []), ...(view?.party ?? []).map((p) => p.character)].map((p) => p.name))
   /** The telling without a line that only repeats the name of the place above it. */
   function told(p: Live, now: boolean) {
@@ -219,6 +227,17 @@
   const edit = (entry: JournalEdit) => change(editJournal(id, entry))
   const dress = (item: string, on: boolean) => change(wear(id, item, on))
 
+  async function goOn(heir: Heir) {
+    changing = true
+    const done = await change(succeed(id, heir))
+    changing = false
+    if (!done) return
+    choosing = false
+    settled = true
+    drawn = false
+    await play(t(lang, 'heir.begin'))
+  }
+
   function key(e: KeyboardEvent) {
     if (e.key !== 'Enter' || e.shiftKey || e.isComposing) return
     e.preventDefault()
@@ -230,8 +249,8 @@
   }
 </script>
 
-{#snippet passage(p: Live, now = false)}
-  {#if /["“«]/.test(p.player) && view}<Speech {lang} speaker={view.character.name} text={p.player} you />
+{#snippet passage(p: Live, hero: string, now = false)}
+  {#if /["“«]/.test(p.player) && view}<Speech {lang} speaker={hero} text={p.player} you />
   {:else}<p class="you"><Prose text={p.player} /></p>{/if}
   <Events {lang} events={p.events} things={view?.character.story_items ?? []} />
   {#each told(p, now) as part}{#if part.speaker}<Speech
@@ -273,11 +292,28 @@
             follow(true)
           }}
         />
+      {:else if over && choosing}
+        {#if error}<p class="error lone" role="alert">{label(lang, 'error', error)}</p>{/if}
+        <HeirChoice
+          {lang}
+          {view}
+          busy={changing}
+          onchoose={goOn}
+          onback={() => {
+            choosing = false
+            error = ''
+          }}
+          onerror={(e) => (error = codeOf(e))}
+        />
       {:else}
       <div class="story" role="log" aria-busy={!!live} bind:this={log}>
-        {#each turns as turn (turn.no)}{@render passage(turn)}{/each}
+        {#each turns as turn, i (turn.no)}
+          {const hero = $derived(heroOf(turn.no))}
+          {#if i && heroOf(turns[i - 1].no) !== hero}<p class="heir">{t(lang, 'heir.from', { name: hero })}</p>{/if}
+          {@render passage(turn, hero)}
+        {/each}
         {#if live}
-          {@render passage(live, true)}
+          {@render passage(live, view.character.name, true)}
           {#if !live.narration}<p class="waiting">{t(lang, 'table.waiting')}</p>{/if}
         {/if}
         {#if fresh}
@@ -298,8 +334,13 @@
         {/if}
         {#if over}
           <div class="end">
-            <p>{t(lang, 'table.dead', { name: view.character.name })}</p>
-            <button class="btn" onclick={onhome}>{t(lang, 'table.home')}</button>
+            <p>{t(lang, view.party.length ? 'heir.dead' : 'table.dead', { name: view.character.name })}</p>
+            <div class="ways">
+              {#if view.party.length}
+                <button class="btn" onclick={() => (choosing = true)}>{t(lang, 'heir.choose')}</button>
+              {/if}
+              <button class={['btn', { quiet: view.party.length }]} onclick={onhome}>{t(lang, 'table.home')}</button>
+            </div>
           </div>
         {:else if ready && fight}
           <div class="end">
@@ -445,6 +486,20 @@
     align-items: center;
     justify-content: space-between;
     gap: 10px 20px;
+  }
+  .ways {
+    display: flex;
+    gap: 12px;
+  }
+  .lone {
+    padding: 16px var(--side) 0;
+  }
+  .heir {
+    margin: 34px 0 18px;
+    padding-top: 22px;
+    border-top: 2px solid var(--line);
+    color: var(--brass);
+    font-weight: 700;
   }
   .box {
     display: flex;

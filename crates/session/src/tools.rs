@@ -8,6 +8,7 @@ use zar_rules::{
 
 use crate::{
     Cell, Fact, FactKind, GameEvent, GameState, Ground, Lang, Map, Npc, Object, Person, Scene, Secret, Spot,
+    bonds::{self, Bond, Strength, Tie, Way},
     fight,
     map::{MAX_HEIGHT, MAX_WIDTH},
     party::{self, Companion, Story},
@@ -192,6 +193,26 @@ struct NpcInput {
     attitude: String,
     note: String,
     alive: bool,
+    #[serde(default)]
+    adult: Option<bool>,
+    #[serde(default)]
+    tie: Tie,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct FeelInput {
+    name: String,
+    way: Way,
+    strength: Strength,
+    reason: String,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RomanceInput {
+    name: String,
+    begins: bool,
 }
 
 #[derive(Deserialize)]
@@ -431,6 +452,7 @@ pub(crate) fn apply(
         "upsert_npc" => {
             let input: NpcInput = parse(input, lang)?;
             let name = filled(&input.name, "name", lang)?;
+            let traveller = party::stranger(state, &name).is_some();
             let known = state.npcs.iter_mut().find(|n| same_name(&n.name, &name));
             let name = match &known {
                 Some(old) if !old.alive && input.alive => {
@@ -453,12 +475,23 @@ pub(crate) fn apply(
                 ));
             }
             let place = if joined { state.scene.title.clone() } else { input.place };
+            // Who somebody is to the character is said once, and a child stays one.
+            let mut bond = known.as_ref().map(|n| n.bond.clone()).unwrap_or_else(|| Bond::tied(input.tie));
+            let adult = match &known {
+                // Travellers the program makes up are all grown.
+                None if traveller => Some(true),
+                Some(n) if n.adult == Some(false) => Some(false),
+                _ => input.adult.or(known.as_ref().and_then(|n| n.adult)),
+            };
+            bond.romance &= adult == Some(true);
             let npc = Npc {
                 name: name.clone(),
                 place,
                 attitude: input.attitude,
                 note: input.note,
                 alive: input.alive,
+                adult,
+                bond,
             };
             match known {
                 Some(old) => *old = npc,
@@ -484,6 +517,37 @@ pub(crate) fn apply(
             let text =
                 say!(lang, "{name} karakterin yanından ayrılıyor.", "{name} parts from the character.");
             Ok((text, Some(GameEvent::Left { name })))
+        }
+        "feel" => {
+            let FeelInput { name, way, strength, reason } = parse(input, lang)?;
+            let reason = filled(&reason, "reason", lang)?;
+            let text = match way {
+                Way::Closer => say!(
+                    lang,
+                    "{name} karaktere yakınlaştı: {reason}",
+                    "{name} feels closer to the character: {reason}"
+                ),
+                Way::Apart => say!(
+                    lang,
+                    "{name} karakterden uzaklaştı: {reason}",
+                    "{name} feels less close to the character: {reason}"
+                ),
+            };
+            Ok((text, Some(bonds::feel(state, &name, way, strength, reason)?)))
+        }
+        "romance" => {
+            let RomanceInput { name, begins } = parse(input, lang)?;
+            let event = bonds::romance(state, &name, begins)?;
+            let text = if begins {
+                say!(lang, "{name} ile karakter artık sevgili.", "{name} and the character are a couple now.")
+            } else {
+                say!(
+                    lang,
+                    "{name} ile karakter artık sevgili değil.",
+                    "{name} and the character are no longer a couple."
+                )
+            };
+            Ok((text, Some(event)))
         }
         "tell_story" => {
             let NameInput { name } = parse(input, lang)?;

@@ -120,6 +120,16 @@ Bu bölüm Cem'in gönderdiği "Sword AF" 1. sezonunun dökümünden çıkarıld
 - **Seviye atlama seçilir:** XP veya hikâye dönüm noktası.
 - **Oturum başında kısa özet** gösterilir, yalnızca oyuncunun bildiklerini içerir.
 
+## Yakınlık ve ölüm
+
+Cem'in 2026-12-29 kararı.
+
+- Herkesin karaktere karşı iki ayrı değeri vardır: **yakınlık** (-100 ile 100 arası, yeni tanışılan 0) ve ne kadar hızlı ısındığını belirleyen **çarpan**. Ruh hâli ayrıca tutulur ve zamanla sakinleşir. AI yalnızca kimin, hangi yönde ve ne güçte etkilendiğini söyler; sayıları program tutar.
+- Aşk yoldaşlarla da başkalarıyla da olabilir: yakınlık en az 60 olmalı, ikisi de istemeli, ikisi de yetişkin olmalı. Yetişkin olduğu kayıtlı olmayan biri yetişkin sayılmaz. Mahrem anlar anlatılmaz.
+- Karakter ölür ve yoldaşı kalmışsa oyuncu bir yoldaşıyla ya da ekibe katılan yeni biriyle sürdürür. Bedeli: 1 seviye düşük başlar, bütün ilişkiler 0'dan kurulur. Eşyalar, görevler ve hikâye kalır.
+- Yeni gelen ölenin ailesinden ya da dostuysa, ölene yakın olanlar ona hızlı, arası kötü olanlar yavaş ısınır. Ölene çok yakın olanların mutluluğu düşer ve yas tutarlar.
+- Yoldaş kalmamışsa macera biter.
+
 ## AI
 
 - İki bağlantı türü **[öneri]**: Anthropic API ve OpenAI uyumlu API. İkincisi adres değiştirerek OpenRouter gibi servisleri ve Ollama gibi yerel modelleri kapsar.

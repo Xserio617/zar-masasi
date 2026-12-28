@@ -111,10 +111,28 @@ export interface Companion {
   told: string[]
   more: boolean
 }
+/** What somebody feels about the character. */
+export interface Bond {
+  /** From -100 to 100. */
+  closeness: number
+  /** How fast they warm to the character, in percent. */
+  pace: number
+  /** From 0 to 100. */
+  mood: number
+  tie: 'stranger' | 'family' | 'friend' | 'enemy'
+  romance: boolean
+  mourns: string | null
+}
+export type Arrival = 'captive' | 'road' | 'same_enemy' | 'search'
+export type Kinship = 'stranger' | 'family' | 'friend'
+/** Who takes the place of a dead character. */
+export type Heir =
+  | { type: 'companion'; name: string }
+  | { type: 'new'; name: string; species: Species; class: Class; about: About; arrival: Arrival; kinship: Kinship }
 export interface PlayerView {
   character: Character
   scene: { title: string; description: string }
-  npcs: { name: string; place: string; attitude: string; note: string; alive: boolean }[]
+  npcs: { name: string; place: string; attitude: string; note: string; alive: boolean; bond: Bond }[]
   party: Companion[]
   revealed: string[]
   facts: Fact[]
@@ -122,6 +140,8 @@ export interface PlayerView {
   map: MapView | null
   /** Missing in tests and before the first fight. */
   fight?: FightView | null
+  /** Characters the player had before, and the last turn of each. */
+  fallen: { name: string; last_turn: number }[]
   /** The way to the next level. Nothing is needed at the highest one. */
   progress: { have: number; need: number; part: number }
   usage: Usage
@@ -234,6 +254,8 @@ export type GameEvent =
   | { type: 'scene_changed'; title: string; way?: string; back?: boolean }
   | { type: 'moved'; name: string; path: Spot[] }
   | { type: 'joined' | 'left'; name: string }
+  | { type: 'bond'; name: string; change: number; reason: string }
+  | { type: 'romance'; name: string; begins: boolean }
   | { type: 'story_told'; name: string; text: string }
   | { type: 'item_gained' | 'item_lost'; item: string; count: number }
   | { type: 'secret_revealed'; text: string }
@@ -298,11 +320,12 @@ export interface NewAdventure {
 }
 export const createAdventure = (a: NewAdventure) => call<number>('create_adventure', { ...a })
 /** What a new character would be. */
-export const newCharacter = (species: Species, name: Class) =>
-  call<Character>('new_character', { species, class: name })
+export const newCharacter = (species: Species, name: Class, level: number) =>
+  call<Character>('new_character', { species, class: name, level })
 export const openAdventure = (id: number) => call<OpenAdventure>('open_adventure', { id })
 export const editJournal = (id: number, edit: JournalEdit) => call<PlayerView>('edit_journal', { id, edit })
 export const wear = (id: number, item: string, on: boolean) => call<PlayerView>('wear', { id, item, on })
+export const succeed = (id: number, heir: Heir) => call<PlayerView>('succeed', { id, heir })
 export const fight = (id: number, action: FightAction) =>
   call<{ view: PlayerView; events: FightEvent[] }>('fight', { id, action })
 export const randomName = (gender: Gender) => call<string>('random_name', { gender })

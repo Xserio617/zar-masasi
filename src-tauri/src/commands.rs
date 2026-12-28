@@ -1,6 +1,6 @@
 use tauri::{State, ipc::Channel};
 use zar_rules::{About, Character, Class, Gender, Species};
-use zar_session::{FightAction, JournalEdit, PlayerView};
+use zar_session::{FightAction, Heir, JournalEdit, PlayerView};
 use zar_storage::{AdventureInfo, Settings};
 
 use crate::{
@@ -57,8 +57,8 @@ pub fn create_adventure(
 
 /// What a new character would be, so that the choice can be shown.
 #[tauri::command(async)]
-pub fn new_character(species: Species, class: Class) -> Character {
-    Character::create("", species, class)
+pub fn new_character(species: Species, class: Class, level: u8) -> Character {
+    Character::at_level("", species, class, level)
 }
 
 #[tauri::command(async)]
@@ -74,6 +74,11 @@ pub fn edit_journal(app: State<'_, App>, id: i64, edit: JournalEdit) -> Result<P
 #[tauri::command(async)]
 pub fn wear(app: State<'_, App>, id: i64, item: String, on: bool) -> Result<PlayerView, AppError> {
     app.service()?.wear(id, &item, on)
+}
+
+#[tauri::command(async)]
+pub fn succeed(app: State<'_, App>, id: i64, heir: Heir) -> Result<PlayerView, AppError> {
+    app.service()?.succeed(id, heir)
 }
 
 #[tauri::command(async)]

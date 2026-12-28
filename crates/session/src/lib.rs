@@ -1,9 +1,11 @@
 //! Plays one turn: player text in, narration and a new state out.
 
 mod arena;
+mod bonds;
 mod chapter;
 mod decide;
 mod fight;
+mod heir;
 mod map;
 mod party;
 mod prompt;
@@ -20,10 +22,12 @@ mod words;
 #[cfg(test)]
 mod tests;
 
+pub use bonds::{Bond, Tie};
 pub use fight::{
     Aid, Choice, Fate, Fight, FightAction, FightError, FightEvent, FightView, Foe, FoeView, FriendView,
     Outcome, Target, fight_act,
 };
+pub use heir::{Arrival, Fallen, Heir, HeirError, Kinship};
 pub use map::{Cell, Ground, Map, MapView, Object, Person, PersonView, Spot};
 pub use party::{Companion, CompanionView};
 pub use state::{

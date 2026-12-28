@@ -2,7 +2,7 @@
 
 use serde::Serialize;
 
-use crate::{Ability, Character, Life};
+use crate::{Ability, Character, Class, Life, Species};
 
 /// The experience each level starts at.
 const LEVELS: [u32; 20] = [
@@ -41,6 +41,15 @@ fn raise_ability(c: &mut Character) {
     };
     let score = c.abilities.score_mut(grows);
     *score = (*score + 1).min(20);
+}
+
+impl Character {
+    /// Somebody new who is already so far.
+    pub fn at_level(name: &str, species: Species, class: Class, level: u8) -> Self {
+        let mut c = Self::create(name, species, class);
+        gain(&mut c, LEVELS[usize::from(level.clamp(1, 20)) - 1]);
+        c
+    }
 }
 
 /// Adds experience and returns how many levels it brought.

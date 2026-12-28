@@ -124,6 +124,8 @@ async fn anybody_met_can_join_when_their_story_is_given() {
         attitude: "huysuz".into(),
         note: "".into(),
         alive: true,
+        adult: None,
+        bond: Bond::default(),
     });
     let (_, seen) = turn(&s, 1, "Osric, gel", vec![named("join_party", "Osric")]).await;
     let Some(Item::ToolResults(r)) = seen[1].items.last() else { panic!() };

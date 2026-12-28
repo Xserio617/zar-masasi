@@ -7,7 +7,7 @@ use zar_rules::{
 };
 
 use crate::{
-    Fact, FactKind, GameEvent, GameState, Lang,
+    Fact, FactKind, GameEvent, GameState, Lang, bonds,
     state::{fold, same_name},
     stories,
     words::{self, say},
@@ -196,7 +196,10 @@ pub(crate) fn settle(state: &mut GameState) {
             Life::Dying { .. } | Life::Stable => _ = heal(&mut p.c, 1),
         }
     }
+    let dead = state.party.iter().filter(|p| p.c.life == Life::Dead).map(|p| p.c.name.clone());
+    let dead: Vec<String> = dead.collect();
     state.party.retain(|p| p.c.life != Life::Dead);
+    dead.iter().for_each(|name| bonds::lost(state, name));
     keep_up(state);
 }
 

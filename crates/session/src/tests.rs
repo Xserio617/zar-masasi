@@ -140,6 +140,8 @@ fn every_tool_has_a_closed_schema() {
         "start_fight",
         "rest",
         "upsert_npc",
+        "feel",
+        "romance",
         "join_party",
         "leave_party",
         "tell_story",

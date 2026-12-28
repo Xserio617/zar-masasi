@@ -11,7 +11,7 @@ use tokio::sync::Notify;
 use zar_ai::*;
 use zar_app::{keys::*, service::*};
 use zar_rules::{About, Class, Gender, Species};
-use zar_session::{FightAction, FightEvent, GameEvent, JournalEdit, Lang};
+use zar_session::{Arrival, FightAction, FightEvent, GameEvent, Heir, JournalEdit, Kinship, Lang};
 use zar_storage::{ProviderKind, Settings, Store};
 
 const FIGHTER: (Species, Class) = (Species::Human, Class::Fighter);
@@ -391,4 +391,35 @@ fn a_new_character_is_what_the_player_chose() {
     let id = f.service.create("Sis", "", "Ada", (Species::Dwarf, Class::Cleric), About::default()).unwrap();
     let c = f.service.open(id).unwrap().view.character;
     assert_eq!((c.species, c.class, c.max_hp, c.ac), (Species::Dwarf, Class::Cleric, 10, 15));
+}
+
+#[tokio::test]
+async fn somebody_else_can_take_over_only_after_a_death() {
+    let (f, id) = started();
+    let heir = Heir::Companion { name: "Osric".into() };
+    assert_eq!(code(f.service.succeed(id, heir.clone())), "not_now");
+    // Dead, with one companion left.
+    f.service.play(id, "Bak", &fake(vec![decides(), says("Sis var.")]), &|_| {}).await.unwrap();
+    let mut store = Store::open(&f.dir.path().join("t.db")).unwrap();
+    let (state, ..) = store.load(id).unwrap();
+    let mut v = serde_json::to_value(&state).unwrap();
+    v["character"]["life"] = "dead".into();
+    let mut friend = v["character"].clone();
+    (friend["name"], friend["life"]) = ("Osric".into(), "awake".into());
+    v["party"] = json!([{"c":friend,"manner":"huysuz","story":{"parts":["a","b","c"],"quest":"d"},"told":0,"since":0}]);
+    store.save_state(id, &serde_json::from_value(v).unwrap()).unwrap();
+    let long = About { past: "x".repeat(5000), ..About::default() };
+    let new = |name: &str, about| Heir::New {
+        name: name.into(),
+        species: Species::Elf,
+        class: Class::Bard,
+        about,
+        arrival: Arrival::Road,
+        kinship: Kinship::Family,
+    };
+    assert_eq!(code(f.service.succeed(id, new("Lyra", long))), "input_too_long");
+    assert_eq!(code(f.service.succeed(id, new("osric", About::default()))), "name_taken");
+    let view = f.service.succeed(id, new("Lyra", About::default())).unwrap();
+    assert_eq!((view.character.name.as_str(), view.fallen[0].last_turn), ("Lyra", 1));
+    assert_eq!(f.service.open(id).unwrap().view, view);
 }

@@ -75,8 +75,15 @@ async fn at_house(door: &str) -> GameState {
 /// Somebody the records place where the character is.
 fn local(s: &mut GameState, name: &str) {
     s.scene.title = "Ev".into();
-    let npc =
-        Npc { name: name.into(), place: "Ev".into(), attitude: "".into(), note: "".into(), alive: true };
+    let npc = Npc {
+        name: name.into(),
+        place: "Ev".into(),
+        attitude: "".into(),
+        note: "".into(),
+        alive: true,
+        adult: None,
+        bond: Bond::default(),
+    };
     s.npcs.push(npc);
 }
 /// Who goes to whom or what. Gives the new state and what the interface is told.

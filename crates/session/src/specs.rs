@@ -44,7 +44,10 @@ fn tool(name: &str, description: &str, properties: Value) -> ToolSpec {
         description: description.to_owned(),
         input_schema: object(
             properties,
-            &["query", "check", "outcome", "species", "class", "past", "wish", "secret", "quest"],
+            &[
+                "query", "check", "outcome", "species", "class", "past", "wish", "secret", "quest", "adult",
+                "tie",
+            ],
         ),
     }
 }
@@ -136,7 +139,37 @@ fn effects(lang: Lang) -> Vec<ToolSpec> {
                 "Save or update a named person. The player sees every field, so put hidden facts in record_secret.",
             ),
             json!({"name": text(), "place": text(), "attitude": text(), "note": text(),
-                   "alive": {"type": "boolean"}}),
+                   "alive": {"type": "boolean"},
+                   "adult": {"type": "boolean"},
+                   "tie": about(json!({"type": "string", "enum": ["stranger", "family", "friend", "enemy"]}), lang.pick(
+                       "Karakterin nesi, yalnız ilk kayıtta ve onu eskiden tanıyorsa",
+                       "What they are to the character, only when first saved and only if they knew them before",
+                   ))}),
+        ),
+        tool(
+            "feel",
+            lang.pick(
+                "Kayıtlı birinin karaktere karşı hissi, karakterin yaptığı ya da söylediği bir şey yüzünden değiştiğinde. \
+                 Kişi başına turda en çok bir kez; sayıları program tutar. `little` hoş ya da kaba bir söz, `clear` gerçek \
+                 bir yardım ya da hakaret, `deep` kurtarılan bir can ya da ihanettir.",
+                "When something the character did or said changes how somebody on record feels about them. Once per person \
+                 and turn at most; the program keeps the numbers. little is a kind or rude word, clear is real help or a \
+                 real insult, deep is a life saved or a betrayal.",
+            ),
+            json!({
+                "name": text(),
+                "way": {"type": "string", "enum": ["closer", "apart"]},
+                "strength": {"type": "string", "enum": ["little", "clear", "deep"]},
+                "reason": about(text(), lang.pick("Neden, birkaç kelimeyle; oyuncu görür", "Why, in a few words; the player sees it"))
+            }),
+        ),
+        tool(
+            "romance",
+            lang.pick(
+                "İki yetişkin sevgili olduğunda ya da ayrıldığında. Yalnız oyuncu bunu açıkça istediyse ve öteki de istiyorsa.",
+                "When two adults become a couple, or part. Only if the player has clearly said so and the other wants it too.",
+            ),
+            json!({"name": text(), "begins": {"type": "boolean"}}),
         ),
         tool(
             "join_party",

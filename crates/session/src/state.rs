@@ -4,7 +4,10 @@ use zar_rules::{
     Character, CheckRequest, CheckResult, Monster, Progress, RuleError, progress, put_on, take_off,
 };
 
-use crate::{Companion, CompanionView, Fight, FightView, MAX_INPUT_CHARS, Map, MapView, Spot, fight, party};
+use crate::{
+    Bond, Companion, CompanionView, Fallen, Fight, FightView, MAX_INPUT_CHARS, Map, MapView, Spot, fight,
+    party,
+};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -20,6 +23,11 @@ pub struct Npc {
     pub attitude: String,
     pub note: String,
     pub alive: bool,
+    /// Whether they are grown, once the DM has said so.
+    #[serde(default)]
+    pub adult: Option<bool>,
+    #[serde(default)]
+    pub bond: Bond,
 }
 
 /// Something only the DM knows until it is revealed.
@@ -113,6 +121,12 @@ pub struct GameState {
     /// Those who might, met or not.
     #[serde(default)]
     pub strangers: Vec<Companion>,
+    /// The heroes the player had before this one.
+    #[serde(default)]
+    pub fallen: Vec<Fallen>,
+    /// What the next turn has to begin with.
+    #[serde(default)]
+    pub opening: Option<String>,
     pub usage: Usage,
 }
 
@@ -129,6 +143,7 @@ pub struct PlayerView {
     pub map: Option<MapView>,
     pub fight: Option<FightView>,
     pub progress: Progress,
+    pub fallen: Vec<Fallen>,
     pub usage: Usage,
 }
 
@@ -149,6 +164,8 @@ impl GameState {
             fight: None,
             party: vec![],
             strangers: vec![],
+            fallen: vec![],
+            opening: None,
             usage: Usage::default(),
         }
     }
@@ -171,6 +188,7 @@ impl GameState {
             }),
             fight: fight::view(self),
             progress: progress(&self.character),
+            fallen: self.fallen.clone(),
             usage: self.usage,
         }
     }
@@ -283,6 +301,16 @@ pub enum GameEvent {
     },
     Left {
         name: String,
+    },
+    /// Somebody feels closer to the character than before, or less close.
+    Bond {
+        name: String,
+        change: i32,
+        reason: String,
+    },
+    Romance {
+        name: String,
+        begins: bool,
     },
     /// A companion tells something about themselves.
     StoryTold {

@@ -7,7 +7,7 @@ use zar_ai::{Item, Request};
 use zar_rules::{Gender, Life, Names};
 
 use crate::{
-    GameEvent, GameState, Lang, Object, PastTurn, Scene,
+    Fallen, GameEvent, GameState, Lang, Object, PastTurn, Scene,
     decide::Decision,
     party, records, specs,
     state::same_name,
@@ -54,6 +54,22 @@ fn frame(out: &mut String, state: &GameState) {
     for (title, text) in [(personality, &c.about.personality), (past, &c.about.past)] {
         if !text.trim().is_empty() {
             let _ = write!(out, "\n{title}: {}", text.trim());
+        }
+    }
+    if !state.fallen.is_empty() {
+        out.push_str(lang.pick(
+            "\n\n# Oyuncunun eski karakterleri\nBunlar öldü. Eski turlarda \"sen\" onlardır, şimdiki karakter değil: \
+             yaptıkları, sözleri, geçmişleri ve kişisel bağları onlarda kalır.",
+            "\n\n# Characters the player had before\nThey are dead. In the old turns \"you\" is them, not the character of \
+             today: their deeds, words, past and personal ties stay theirs.",
+        ));
+        for f in &state.fallen {
+            let Fallen { name, kind, last_turn } = f;
+            out.push_str(&say!(
+                lang,
+                "\n- {name}, {kind}: {last_turn}. tura kadar",
+                "\n- {name}, {kind}: until turn {last_turn}"
+            ));
         }
     }
     if !state.premise.trim().is_empty() {

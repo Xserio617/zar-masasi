@@ -10,7 +10,7 @@ use zar_rules::{
 };
 
 use crate::{
-    FactKind, GameEvent, GameState, Ground, Lang, Npc, Object, PastTurn, party, prompt, records,
+    FactKind, GameEvent, GameState, Ground, Lang, Npc, Object, PastTurn, bonds, party, prompt, records,
     state::{fold, same_name},
     tools::{self, filled, item_kind, on_record, parse},
     words::{self, say},
@@ -297,6 +297,19 @@ impl<'a> Deciding<'a> {
             let tr = "Hasar zaten sırada ve bir tur en çok bir kez can yakar. Bu eklenmedi.";
             return Ok(self.lang().pick(tr, en).to_owned());
         }
+        let who = |call: &ToolCall| {
+            call.input
+                .as_ref()
+                .ok()
+                .and_then(|i| i["name"].as_str())
+                .map(|n| fold(n.trim()))
+                .unwrap_or_default()
+        };
+        let again = |e: &Queued| e.call.name == "feel" && clash(e.when) && who(&e.call) == who(&call);
+        if call.name == "feel" && self.effects.iter().any(again) {
+            let en = "That is queued for this person already. This one is left out.";
+            return Ok(self.lang().pick("Bu kişi için zaten sırada var. Bu eklenmedi.", en).to_owned());
+        }
         let needs = self.needs(&call);
         self.shows_bag |= needs.contains(&Need::Bag);
         self.require(needs)?;
@@ -367,7 +380,7 @@ impl<'a> Deciding<'a> {
             "paint_map" if !self.effects.iter().any(|e| e.call.name == "draw_map") => {
                 vec![Need::Map]
             }
-            "upsert_npc" | "join_party" | "leave_party" | "tell_story" => {
+            "upsert_npc" | "join_party" | "leave_party" | "tell_story" | "feel" | "romance" => {
                 let name = call.input.as_ref().ok().and_then(|i| i["name"].as_str()).unwrap_or_default();
                 self.person(name).map(Need::Person).into_iter().collect()
             }
@@ -590,6 +603,14 @@ fn already_read(text: &str, lang: Lang) -> Option<String> {
     ))
 }
 
+/// A companion whose own quest is done does not forget who helped.
+fn helped(state: &mut GameState, event: &GameEvent) -> Option<GameEvent> {
+    let GameEvent::Settled { kind: FactKind::Quest, text } = event else { return None };
+    let (name, quest) = text.split_once(": ")?;
+    let name = party::companion(state, name)?.c.name.clone();
+    Some(GameEvent::Bond { change: bonds::reward(state, &name, 20), name, reason: quest.to_owned() })
+}
+
 /// Percent of the way to the next level.
 fn worth(event: &GameEvent) -> u32 {
     match event {
@@ -683,12 +704,15 @@ impl Decision {
                             | GameEvent::Rested { .. }
                             | GameEvent::Joined { .. }
                             | GameEvent::Left { .. }
+                            | GameEvent::Bond { .. }
+                            | GameEvent::Romance { .. }
                             | GameEvent::ItemGained { .. }
                             | GameEvent::ItemLost { .. },
                         ) => told.push(text),
                         _ => {}
                     }
-                    event.into_iter().for_each(&mut on_event);
+                    let grateful = event.as_ref().and_then(|e| helped(state, e));
+                    event.into_iter().chain(grateful).for_each(&mut on_event);
                 }
                 Err(e) => told.push(say!(
                     lang,

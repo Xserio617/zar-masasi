@@ -2,7 +2,7 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/svelte'
 import { expect, test } from 'vitest'
 import type { GameEvent, PlayedTurn } from '../../src/lib/api'
 import Table from '../../src/screens/Table.svelte'
-import { type Args, type Handlers, backend, fail, send, turn, view } from './helpers'
+import { type Args, type Handlers, backend, bond, fail, send, turn, view } from './helpers'
 
 const saved = (change = {}) => ({ view: view(), turns: [turn()], pendingText: null, running: false, ...change })
 async function open(handlers: Handlers, adventure: object = saved()) {
@@ -361,7 +361,7 @@ test('without spoken words the player has no balloon', async () => {
 test('companions have a card with what they told', async () => {
   const c = { ...view().character, name: 'Theron', species: 'Orc' as const, class: 'Bard' as const, hp: 4, max_hp: 9 }
   const party = [{ character: c, manner: 'az konuşur', told: ['Bir kervanda doğdu.'], more: true }]
-  const npcs = [...view().npcs, { name: 'Theron', place: 'Meyhane', attitude: 'dost', note: '', alive: true }]
+  const npcs = [...view().npcs, { name: 'Theron', place: 'Meyhane', attitude: 'dost', note: '', alive: true, bond: bond() }]
   const events = [{ type: 'joined' as const, name: 'Theron' }, { type: 'story_told' as const, name: 'Theron', text: 'Bir kervanda doğdu.' }]
   backend({ open_adventure: () => ({ view: view({ party, npcs }), turns: [turn({ events })], pendingText: null, running: false }) })
   render(Table, { lang: 'tr', id: 7, onhome: () => {} })
@@ -371,4 +371,69 @@ test('companions have a card with what they told', async () => {
   const panel = screen.getByRole('tabpanel').textContent
   expect(panel).toMatch(/Theron.*Ork Ozan.*az konuşur.*Bir kervanda doğdu.*daha anlatacakları var/si)
   expect(panel!.match(/Theron/g)).toHaveLength(1)
+})
+
+const friend = () => ({
+  character: { ...view().character, name: 'Osric', class: 'Cleric' as const },
+  manner: 'huysuzdur',
+  told: [],
+  more: true,
+})
+const fallen = () => {
+  const dead = view({ party: [friend()] })
+  dead.character.life = 'dead'
+  dead.character.level = 3
+  return dead
+}
+
+test('after a death the player goes on as a companion, and old words stay with the dead', async () => {
+  const p = pending()
+  const next = view({ character: friend().character, fallen: [{ name: 'Brynora', last_turn: 1 }] })
+  const { calls } = await open(
+    { succeed: () => next, take_turn: p.take_turn },
+    saved({ view: fallen(), turns: [turn({ player: '"Dur!"' })] }),
+  )
+  await press('Kiminle devam edeceksin?')
+  expect(document.body.textContent).toContain('2. seviyeden')
+  await fireEvent.click(screen.getByRole('radio', { name: /Osric/ }))
+  await press('Hikâyeye devam et')
+  await waitFor(() => expect(p.args()?.text).toBeTruthy())
+  expect(calls.find((c) => c.cmd === 'succeed')!.args).toEqual({ id: 7, heir: { type: 'companion', name: 'Osric' } })
+  expect(story()).toContain('Brynora')
+})
+
+test('somebody new is described, and a taken name is explained', async () => {
+  const { calls } = await open(
+    { new_character: () => view().character, succeed: () => fail('name_taken') },
+    saved({ view: fallen() }),
+  )
+  await press('Kiminle devam edeceksin?')
+  await fireEvent.click(screen.getByRole('radio', { name: /Yeni biri/ }))
+  await fireEvent.input(screen.getByLabelText('Karakterinin adı'), { target: { value: 'Osric' } })
+  await fireEvent.click(screen.getByRole('radio', { name: /Yolda/ }))
+  await fireEvent.click(screen.getByRole('radio', { name: /Ailesinden .*Brynora/ }))
+  await press('Hikâyeye devam et')
+  expect((await screen.findByRole('alert')).textContent).toContain('Başka bir isim')
+  expect(calls.find((c) => c.cmd === 'new_character')!.args.level).toBe(2)
+  expect(calls.find((c) => c.cmd === 'succeed')!.args.heir).toMatchObject({
+    type: 'new',
+    name: 'Osric',
+    arrival: 'road',
+    kinship: 'family',
+  })
+})
+
+test('people show how they feel', async () => {
+  const mirena = { name: 'Mirena', place: 'Han', attitude: '', note: '', alive: true }
+  const feels = bond({ closeness: -35, pace: 60, mood: 15, mourns: 'Ada' })
+  await open(
+    {},
+    saved({
+      view: view({ npcs: [{ ...mirena, bond: feels }] }),
+      turns: [turn({ events: [{ type: 'bond', name: 'Mirena', change: -8, reason: 'Sözünü tutmadın' }] })],
+    }),
+  )
+  expect(story()).toMatch(/Mirena senden uzaklaştı \(−8\).*Sözünü tutmadın/)
+  await tab('Kişiler')
+  expect(screen.getByRole('tabpanel').textContent).toMatch(/soğuk.*Yakınlık −35.*×0,6.*yıkılmış.*Ada/s)
 })

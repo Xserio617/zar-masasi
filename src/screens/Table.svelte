@@ -382,7 +382,7 @@
     margin: 10px 10px 8px;
     border: 14px solid;
     border-image: url('../assets/ui/rim.png') 7 / 14px;
-    background: #0a1612 content-box;
+    background: #06140c content-box;
     image-rendering: pixelated;
   }
   nav {

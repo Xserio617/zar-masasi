@@ -8,6 +8,7 @@
   import { type Key, label, t } from './i18n'
   import { still } from './motion'
   import { FOE, PLAYER } from './people'
+  import { itemOf } from './tiles'
 
   interface Props {
     lang: Lang
@@ -217,7 +218,7 @@
           {const aim = $derived(at(a))}
           {#if aim}
             <button class="attack" onclick={() => act({ type: 'attack', with: a.with, target: aim.name })}>
-              <Icon name={a.with} />
+              <Icon name={itemOf(a.with) ? a.with : `with:${a.with}`} />
               <span>
                 <b>{nameOf(lang, a.with)}</b>
                 <span>{aim.chance === 100 ? t(lang, 'fight.sure') : t(lang, 'fight.chance', { chance: aim.chance })}, {dice(a)}</span>

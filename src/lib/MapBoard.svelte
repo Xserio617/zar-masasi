@@ -2,10 +2,11 @@
   import type { FightView, Lang, MapView, Spot } from './api'
   import { arrange } from './blocks'
   import { label, t } from './i18n'
+  import { animate } from './live'
   import { PACE, along, still } from './motion'
   import { S, paintMap } from './paint'
   import { DEAD, FOE, PLAYER, colourOf, letterOf } from './people'
-  import { loaded } from './tiles'
+  import { TILE, loaded } from './tiles'
 
   interface Props {
     lang: Lang
@@ -19,6 +20,7 @@
   let { lang, map, player, moves = [], fight }: Props = $props()
 
   let canvas = $state<HTMLCanvasElement>()
+  let moving = $state<HTMLCanvasElement>()
   let sheet = $state.raw<HTMLImageElement>()
   let under = $state<Spot>()
   loaded.then((image) => (sheet = image))
@@ -84,6 +86,7 @@
     const y = Math.floor(((e.clientY - r.top) / r.height) * map.height)
     return x >= 0 && y >= 0 && x < map.width && y < map.height ? { x, y } : undefined
   }
+  const arranged = $derived(arrange(map))
   /** The map without people, painted again only when the map changes. */
   const board = $derived.by(() => {
     if (!sheet) return
@@ -92,8 +95,12 @@
     canvas.height = map.height * S
     const c = canvas.getContext('2d')
     if (!c) return
-    paintMap(c, sheet, map, arrange(map))
+    paintMap(c, sheet, map, arranged)
     return canvas
+  })
+  // Fire, water and snow move above it.
+  $effect(() => {
+    if (moving && board) return animate(moving, map, arranged.lights)
   })
 
   function token(c: CanvasRenderingContext2D, at: Spot, name: string, colour: string, rim: [string, string]) {
@@ -155,6 +162,14 @@
     onpointermove={(e) => (under = spot(e))}
     onpointerleave={() => (under = undefined)}
   ></canvas>
+  <canvas
+    class="moving"
+    bind:this={moving}
+    width={map.width * TILE}
+    height={map.height * TILE}
+    style:aspect-ratio="{map.width} / {map.height}"
+    style:--shape={map.width / map.height}
+  ></canvas>
   <div class="caption">{caption}</div>
 </div>
 
@@ -169,7 +184,12 @@
   }
   canvas {
     display: block;
+    grid-area: 1 / 1;
     width: min(100cqw, 100cqh * var(--shape));
+  }
+  .moving {
+    pointer-events: none;
+    image-rendering: pixelated;
   }
   .caption {
     position: absolute;

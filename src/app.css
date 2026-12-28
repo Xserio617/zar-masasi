@@ -36,15 +36,15 @@
 }
 
 :root {
-  --night: #10271f;
-  --deep: #0b1c16;
+  --night: #0b1b12;
+  --deep: #07130c;
   --bone: #f1ead6;
-  --soft: #b9cbbf;
+  --soft: #abc1b1;
   --brass: #d9ab4a;
   --ink: #15111a;
-  --panel: #132e25;
+  --panel: #0e2317;
   --wine: #c4484c;
-  --line: #315a4c;
+  --line: #27503a;
   --serif: 'Alegreya', serif;
   --sans: 'Alegreya Sans', sans-serif;
   --radius: 4px;
@@ -60,7 +60,10 @@ body,
   height: 100%;
 }
 body {
-  background: var(--night) url('./assets/ui/cloth.png') 0 0 / 128px;
+  background:
+    url('./assets/ui/forest.png') 0 100% / 960px repeat-x,
+    linear-gradient(#07130c00, #07130ccc) 0 0 / 100%,
+    var(--night) url('./assets/ui/cloth.png') 0 0 / 192px;
   image-rendering: pixelated;
   color: var(--bone);
   accent-color: var(--brass);
@@ -136,13 +139,13 @@ textarea {
 }
 .btn:disabled {
   border-image-source: url('./assets/ui/off.png');
-  color: #8ea79a;
+  color: #83a08e;
   cursor: default;
 }
 select {
   appearance: none;
   padding-right: 34px;
-  background: #0a1914 url('./assets/ui/arrow.png') right 4px center / 24px no-repeat;
+  background: #06120b url('./assets/ui/arrow.png') right 4px center / 24px no-repeat;
   border-image-slice: 4;
 }
 select option {

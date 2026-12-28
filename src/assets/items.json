@@ -45,5 +45,10 @@
   "thing_cloth": [3, 5],
   "thing_mask": [4, 5],
   "thing_idol": [5, 5],
-  "thing_box": [6, 5]
+  "thing_box": [6, 5],
+  "with:fists": [7, 5],
+  "with:fire_bolt": [0, 6],
+  "with:magic_missile": [1, 6],
+  "with:sacred_flame": [2, 6],
+  "with:guiding_bolt": [3, 6]
 }

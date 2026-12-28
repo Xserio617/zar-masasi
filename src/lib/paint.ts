@@ -5,13 +5,15 @@ import { TILE, placeOf } from './tiles'
 
 /** Twice the drawing size keeps the letters on the tokens sharp. */
 export const S = TILE * 2
-export const DARK = '#0a1612'
+export const DARK = '#06140c'
 
 export function paintMap(c: CanvasRenderingContext2D, image: HTMLImageElement, map: MapView, { ground, objects, fog, lights }: Arranged) {
   const [width, height] = [map.width * S, map.height * S]
   c.imageSmoothingEnabled = false
 
-  function put({ tile, x, y, part, flip, size = 1 }: Piece) {
+  function put({ tile, x: column, y: row, dx = 0, dy = 0, part, flip, size = 1 }: Piece) {
+    const whole = (d: number) => Math.round(d * TILE) / TILE
+    const [x, y] = [column + whole(dx), row + whole(dy)]
     const [sx, sy, tall] = placeOf(tile)
     if (part) {
       const [px, py, half] = [part[1] === 'e' ? TILE / 2 : 0, part[0] === 's' ? TILE / 2 : 0, TILE / 2]
@@ -35,7 +37,8 @@ export function paintMap(c: CanvasRenderingContext2D, image: HTMLImageElement, m
   // Evening light everywhere, and warm light around every fire.
   if (lights.length) {
     c.fillStyle = '#14203c3d'
-    c.fillRect(0, 0, width, height)
+    // A torch on a wall does not make it evening.
+    if (lights.some((l) => l.radius > 1.7)) c.fillRect(0, 0, width, height)
     for (const { x, y, radius } of lights) {
       const [cx, cy, r] = [x * S + S / 2, y * S + S / 3, radius * S]
       for (const [mode, strong, weak] of [

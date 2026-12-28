@@ -1,0 +1,20 @@
+<!doctype html>
+<!-- Shows the drawings: ?items or ?hero. pack.py photographs both. -->
+<meta charset="utf8" />
+<style>
+  html { background: transparent }
+  body { margin: 0; display: grid; justify-content: start }
+  svg { display: block }
+  svg.defs { position: absolute; width: 0; height: 0 }
+</style>
+<body></body>
+<script src="pen.js"></script>
+<script src="things.js"></script>
+<script>
+  const hero = location.search === '?hero'
+  const pictures = hero ? LAYERS : ITEMS
+  document.body.style.gridTemplateColumns = `repeat(${hero ? Object.keys(LAYERS).length : 8}, max-content)`
+  document.body.innerHTML = `<svg class="defs">${DEFS}</svg>` + (hero ? sheetOf(LAYERS, 288, 384) : sheetOf(ITEMS, 256, 256))
+  // For pack.py, which reads the page as well.
+  document.title = Object.keys(pictures).join(' ')
+</script>

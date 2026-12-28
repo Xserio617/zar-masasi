@@ -4,9 +4,11 @@
 --
 -- Names: "water" is the plain texture. "water:h", ":v", ":single" and ":inner" are the same texture with an edge at
 -- the top and bottom, at the sides, all around, and at the four corners only; src/lib/blocks.ts puts blocks together
--- from quarters of them. "grass:1" and so on are loose details or other versions.
+-- from quarters of them. "grass:hb" is a second shape of the same edge; both end alike, so they can follow each other.
+-- "grass:1" and so on are loose details, or for things other versions. "grass:v1" to ":v4" are other versions of a whole
+-- texture, of which 3 and 4 are worn ones that lie together in patches.
 
-local T, COLS, ROWS, TALL_FROM = 32, 16, 11, 9
+local T, COLS, ROWS, TALL_FROM = 32, 16, 24, 20
 
 -- Ramps run from dark to light.
 local R = {
@@ -36,6 +38,8 @@ local pi, sin, floor, max, min, abs = math.pi, math.sin, math.floor, math.max, m
 
 local img, ox, oy, H
 local tiles, order, count, tall = {}, {}, 0, 0
+--- How each plain texture is drawn, for its other versions.
+local drawn = {}
 
 local function rgb(c, a) return app.pixelColor.rgba((c >> 16) & 255, (c >> 8) & 255, c & 255, a or 255) end
 local function px(x, y, c, a)
@@ -155,9 +159,11 @@ img = Image(sprite.spec)
 
 -- Edges ----------------------------------------------------------------
 
+local other = false
 local function wave(t, a)
   local u = (t % T) * 2 * pi / T
-  return a * (.55 * sin(2 * u + 1) + .45 * sin(5 * u + 2.1) + .3 * sin(9 * u))
+  local more = other and sin(u / 2) ^ 2 * (1.1 * sin(2 * u + 4) + .7 * sin(3 * u + .7)) or 0
+  return a * more + a * (.55 * sin(2 * u + 1) + .45 * sin(5 * u + 2.1) + .3 * sin(9 * u))
 end
 --- How far a pixel is from the edge of the texture, how much that edge faces up, and how much down.
 local function edge(kind, x, y, round, ragged)
@@ -188,18 +194,23 @@ end
 --- Draws the plain texture and its four edged versions. rim gets the pixel, the distance to the edge and the way the
 --- edge faces; it returns a colour and opacity, false for nothing, or nil to leave the texture as it is.
 local function joined(name, base, round, ragged, rim)
-  for _, kind in ipairs { "", "single", "h", "v", "inner" } do
-    add(kind == "" and name or name .. ":" .. kind, function()
+  drawn[name] = base
+  local kinds = ragged > 0 and { "", "single", "h", "v", "inner", "singleb", "hb", "vb", "innerb" } or { "", "single", "h", "v", "inner" }
+  for _, shape in ipairs(kinds) do
+    local kind = shape:gsub("b$", "")
+    add(kind == "" and name or name .. ":" .. shape, function()
       local seed = 0
       for i = 1, #name do seed = (seed * 31 + name:byte(i)) % 1000003 end
       math.randomseed(seed)
       base()
       if kind == "" then return end
+      other = kind ~= shape
       for y = 0, T - 1 do for x = 0, T - 1 do
         local d, up, down = edge(kind, x, y, round, ragged)
         local c, a = rim(d, up, down, x, y)
         if c == false then clear(x, y) elseif c then px(x, y, c, a) end
       end end
+      other = false
     end)
   end
 end
@@ -242,6 +253,23 @@ add("grass:2", function()
     px(p[1], p[2], R.brass[4])
   end
   blades(20, 27, R.leaf, 3)
+end)
+add("grass:5", function() blades(4, 28, R.leaf, 4); blades(9, 30, R.leaf, 4); blades(6, 25, R.leaf, 3); blades(23, 14, R.leaf, 4); blades(20, 16, R.leaf, 3) end)
+add("grass:6", function()
+  for _, p in ipairs { { 9, 21, 4 }, { 14, 24, 3 }, { 24, 12, 3 } } do
+    rect(p[1], p[2] - 1, 2, 4, R.paper[5]); oval(p[1] + 1, p[2] - 1.5, p[3] - .6, 2.4, R.red[4]); px(p[1], p[2] - 3, R.paper[6]); px(p[1] + 2, p[2] - 2, R.paper[6]); rect(p[1] - 1, p[2] + 3, 5, 1, R.leaf[2])
+  end
+end)
+add("grass:7", function()
+  for _, p in ipairs { { 6, 12 }, { 10, 9 }, { 13, 14 }, { 22, 25 }, { 26, 22 } } do
+    line(p[1], p[2] + 1, p[1], p[2] + 4, R.leaf[3]); rect(p[1] - 1, p[2] - 1, 3, 2, R.violet[5]); px(p[1], p[2] - 2, R.violet[6]); px(p[1], p[2], R.brass[5])
+  end
+end)
+add("grass:8", function()
+  for _, p in ipairs { { 11, 22 }, { 23, 11 } } do for a = -3, 3 do if a ~= 0 then
+    local x, y = p[1] + a * 2.3, p[2] - 7 + abs(a) * 1.5
+    line(p[1], p[2], floor(x), floor(y), R.pine[a < 0 and 5 or 4]); px(x + (a < 0 and 1 or -1), y + 2, R.pine[5])
+  end end; line(p[1], p[2], p[1], p[2] - 8, R.pine[5]); px(p[1], p[2] + 1, R.pine[2]) end
 end)
 add("grass:3", function() pebble(10, 20, 3, R.stone); pebble(15, 22, 2, R.stone); blades(4, 21, R.leaf, 2); blades(22, 12, R.leaf, 3) end)
 add("grass:4", function()
@@ -353,7 +381,7 @@ add("stone_floor", function()
 end)
 add("stone_floor:1", function() line(4, 20, 9, 25, R.stone[2]); line(9, 25, 8, 30, R.stone[2]); line(9, 25, 13, 26, R.stone[2]); line(5, 20, 10, 25, R.stone[4]) end)
 add("stone_floor:2", function() line(27, 2, 23, 8, R.stone[2]); line(23, 8, 25, 13, R.stone[2]); rect(1, 13, 3, 2, R.leaf[3]); px(4, 14, R.leaf[4]); px(2, 12, R.leaf[4]) end)
-add("castle_floor", function()
+drawn.castle_floor = function()
   for j = 0, 1 do for i = 0, 1 do
     local light = (i + j) % 2 == 0
     local a, b, hi, lo = light and 0xb3b3a6 or R.slate[3], light and 0xa9a99d or 0x455068, light and 0xd0cfc0 or R.slate[4], light and 0x8a8b84 or R.slate[2]
@@ -361,7 +389,8 @@ add("castle_floor", function()
     for _ = 1, 3 do local x, y = i * 16 + rnd(2, 9), j * 16 + rnd(3, 12); line(x, y, x + rnd(2, 4), y - rnd(0, 2), b) end
     rect(i * 16, j * 16, 16, 1, hi); rect(i * 16, j * 16, 1, 16, hi); rect(i * 16, j * 16 + 15, 16, 1, lo); rect(i * 16 + 15, j * 16, 1, 16, lo)
   end end
-end)
+end
+add("castle_floor", drawn.castle_floor)
 add("castle_floor:1", function() line(19, 5, 24, 9, R.slate[1]); line(24, 9, 23, 14, R.slate[1]) end)
 add("wood_floor", function()
   for j = 0, 3 do
@@ -536,8 +565,189 @@ add("shadow:w", function() for x = 0, 6 do for y = 0, T - 1 do px(x, y, INK, x <
 joined("fog", function() end, 14, 1.5, function(d, up, down, x, y)
   local v = 1 - d / 13 + (BAYER[y // 2 % 2 + 1][x // 2 % 2 + 1] - .375) * .22
   if v <= .12 then return nil end
-  return 0x0a1612, floor(min(1, v * v * 1.25) * 255)
+  return 0x06140c, floor(min(1, v * v * 1.25) * 255)
 end)
+
+-- Other versions ----------------------------------------------------------
+
+local function version(name, k, draw) add(name .. ":v" .. k, draw) end
+--- The same texture with other chances, and something on top.
+local function again(name, k, more) version(name, k, function() drawn[name](); if more then more() end end) end
+local function crack(x, y, n, c)
+  for _ = 1, n do local a, b = x + rnd(1, 4), y + rnd(-1, 4); line(x, y, a, b, c); if rnd(1, 3) == 1 then line(a, b, a - rnd(1, 4), b + rnd(1, 3), c) end; x, y = a, b end
+end
+local function moss(n, ...)
+  for _ = 1, n do
+    local x, y, r = rnd(1, 30), rnd(1, 30), rnd(1, 3)
+    oval(x, y, r + .4, r * .6 + .4, R.leaf[3]); if r > 1 then rect(x - 1, y - 1, r, 1, R.leaf[4]) end; px(x, y - 1, R.leaf[5])
+  end
+end
+local function gravel(n, ramp) for _ = 1, n do local x, y = rnd(2, 28), rnd(2, 28); rect(x, y, 2, 1, ramp[4]); px(x, y, ramp[5]); rect(x, y + 1, 2, 1, ramp[2]) end end
+
+for k = 1, 2 do again("grass", k); again("dirt", k); again("sand", k); again("snow", k); again("swamp", k); again("cave_floor", k); again("water", k); again("lava", k) end
+again("grass", 3, function() for _ = 1, 9 do local x, y = rnd(2, 29), rnd(2, 29); rect(x - 1, y, 3, 1, R.leaf[3]); rect(x, y - 1, 1, 3, R.leaf[3]); px(x, y, R.leaf[5]) end end)
+again("grass", 4, function() blades(5, 11, R.sand, 3); blades(18, 22, R.sand, 4); blades(24, 9, R.bog, 3); blades(8, 27, R.bog, 3) end)
+again("dirt", 3, function() gravel(13, R.warm) end)
+again("dirt", 4, function() crack(3, 8, 5, R.earth[2]); crack(13, 21, 4, R.earth[2]); gravel(4, R.earth) end)
+again("sand", 3, function() gravel(9, R.sand) end)
+again("sand", 4, function() gravel(5, R.warm); patches(2, 4, R.sand[3]) end)
+again("snow", 3, function() for _ = 1, 3 do local x, y = rnd(3, 22), rnd(4, 28); rect(x, y, rnd(4, 8), 1, R.snow[3]); rect(x + 1, y - 1, 4, 1, R.snow[6]) end end)
+again("snow", 4, function() crack(6, 9, 4, R.snow[2]); blades(21, 25, R.sand, 3) end)
+again("swamp", 3, function() moss(6) end)
+again("swamp", 4, function() oval(12, 14, 6, 3, 0x24403d); oval(12, 13.6, 4.6, 2, 0x2e534c); rect(9, 13, 4, 1, 0x6a9a86) end)
+again("cave_floor", 3, function() gravel(11, R.cave) end)
+again("cave_floor", 4, function() crack(5, 6, 6, R.cave[1]); gravel(4, R.stone) end)
+again("water", 3, function() for _, p in ipairs { { 5, 14, 8 }, { 17, 6, 7 }, { 13, 26, 9 } } do rect(p[1], p[2], p[3], 1, R.sea[5]); rect(p[1] + 2, p[2], 2, 1, R.sea[6]) end end)
+again("water", 4, function() patches(3, 6, R.sea[2]) end)
+again("lava", 3, function() patches(2, 5, R.fire[5]); patches(1, 3, R.fire[6]) end)
+again("lava", 4, function() oval(16, 15, 9, 6, 0x4a1a22); oval(15, 14, 7, 4, 0x2a1820); crack(10, 13, 3, R.fire[3]) end)
+
+--- Slabs cut in any way, each with its own shade.
+local function slabs(list, ramp)
+  rect(0, 0, T, T, ramp[2])
+  for _, s in ipairs(list) do
+    local base = .4 + rnd(0, 4) * .026
+    for y = 0, s[4] - 1 do for x = 0, s[3] - 1 do px(s[1] + x, s[2] + y, tone(ramp, base - y * .003, s[1] + x, s[2] + y, .12)) end end
+    rect(s[1], s[2], s[3], 1, ramp[4]); rect(s[1], s[2] + s[4] - 1, s[3], 1, 0x494c58)
+    for _ = 1, 3 do px(s[1] + rnd(2, s[3] - 3), s[2] + rnd(2, s[4] - 3), 0x4c505b) end
+  end
+end
+local WHOLE = { { 0, 0, 31, 15 }, { 0, 16, 15, 15 }, { 16, 16, 15, 15 } }
+version("stone_floor", 1, function() slabs({ { 0, 0, 20, 20 }, { 21, 0, 10, 10 }, { 21, 11, 10, 20 }, { 0, 21, 10, 10 }, { 11, 21, 9, 10 } }, R.stone) end)
+version("stone_floor", 2, function() slabs({ { 0, 0, 10, 15 }, { 11, 0, 20, 15 }, { 0, 16, 20, 15 }, { 21, 16, 10, 15 } }, R.stone) end)
+version("stone_floor", 3, function() slabs(WHOLE, R.stone); moss(9); for x = 0, 31 do if rnd(1, 2) == 1 then px(x, 15, R.leaf[3]); px(15, 16 + x // 2, R.leaf[3]) end end end)
+version("stone_floor", 4, function()
+  slabs({ { 0, 0, 15, 15 }, { 16, 0, 15, 15 }, { 0, 16, 31, 15 } }, R.stone); crack(4, 19, 7, R.stone[1])
+  for y = 0, 6 do rect(25 + y // 2, y, 7 - y // 2, 1, R.earth[y == 0 and 2 or 3]) end; gravel(3, R.stone)
+end)
+local function setts(ramp, w, h, gap, skip)
+  rect(0, 0, T, T, gap or ramp[2])
+  for j = 0, T // h - 1 do for i = -1, T // w do
+    local x, y, m = i * w + (j % 2) * (w // 2), j * h, .42 + rnd(0, 4) * .045
+    local gone = skip and rnd(1, skip) == 1
+    for b = 0, h - 2 do for a = 0, w - 2 do
+      local corner = (a == 0 or a == w - 2) and (b == 0 or b == h - 2)
+      local xx = (x + a) % T
+      if not corner and not gone then px(xx, y + b, tone(ramp, m + (h / 2 - b) * .035 + (b == 0 and .12 or 0), xx, y + b, .3)) end
+    end end
+  end end
+end
+version("cobblestone", 1, function() setts(R.stone, 8, 8) end)
+version("cobblestone", 2, function() setts(R.stone, 16, 8); crack(20, 9, 2, R.stone[2]) end)
+version("cobblestone", 3, function() setts(R.stone, 8, 8, R.leaf[2]); moss(7) end)
+version("cobblestone", 4, function() setts(R.stone, 8, 8, R.earth[3], 5); blades(21, 22, R.leaf, 2) end)
+again("castle_floor", 1, function() for _, p in ipairs { { 5, 21 }, { 20, 5 } } do line(p[1], p[2], p[1] + 5, p[2] - 3, R.slate[4]); line(p[1] + 2, p[2] + 3, p[1] + 6, p[2] + 1, R.slate[4]) end end)
+again("castle_floor", 2)
+again("castle_floor", 3, function() crack(3, 5, 6, R.slate[2]); crack(20, 20, 4, R.slate[1]) end)
+again("castle_floor", 4, function() rect(16, 0, 5, 3, R.slate[1]); rect(16, 0, 3, 5, R.slate[1]); gravel(6, R.stone); crack(5, 22, 3, R.stone[3]) end)
+local function boards(cuts, more)
+  for j = 0, 3 do
+    local y, m = j * 8, .46 + rnd(0, 4) * .03
+    for b = 0, 7 do for x = 0, T - 1 do px(x, y + b, tone(R.wood, m - b * .008, x, y + b, .1)) end end
+    rect(0, y, T, 1, 0xa06c3c); rect(0, y + 7, T, 1, R.wood[2])
+    for _ = 1, 4 do local x = rnd(0, 22); line(x, y + rnd(2, 5), x + rnd(4, 8), y + rnd(2, 5), 0x7a4d2b) end
+    local cut = cuts[j + 1]
+    if cut then rect(cut, y, 1, 8, R.wood[1]); px((cut - 2) % T, y + 3, R.wood[1]); px((cut + 2) % T, y + 3, R.wood[1]) end
+  end
+  if more then more() end
+end
+version("wood_floor", 1, function() boards { 22, false, 9, 27 } end)
+version("wood_floor", 2, function() boards { false, 14, 28, 3 } end)
+version("wood_floor", 3, function() boards({ 5, 20, false, 12 }, function() rect(9, 17, 13, 6, R.wood[1]); rect(9, 17, 13, 1, INK); for i = 0, 3 do rect(8, 17 + i * 2 % 6, 2 + i % 2, 1, R.wood[4]); rect(20 - i % 2, 18 + i, 3, 1, R.wood[4]) end end) end)
+version("wood_floor", 4, function() boards({ 26, 8, 18, false }, function() rect(6, 9, 15, 6, R.pale[3]); rect(6, 9, 15, 1, R.pale[5]); rect(6, 14, 15, 1, R.wood[2]); for _, p in ipairs { { 7, 10 }, { 19, 10 }, { 7, 13 }, { 19, 13 } } do px(p[1], p[2], R.iron[2]) end end) end)
+local function slats(turned, tones, more)
+  for j = 0, 1 do for i = 0, 1 do for k = 0, 3 do
+    local c = tones[(k + i + j * 2) % 4 + 1]
+    if ((i + j) % 2 == 0) ~= turned then
+      rect(i * 16, j * 16 + k * 4, 16, 4, c); rect(i * 16, j * 16 + k * 4, 16, 1, 0xcb9a60); rect(i * 16, j * 16 + k * 4 + 3, 16, 1, 0x8c5c33)
+    else
+      rect(i * 16 + k * 4, j * 16, 4, 16, c); rect(i * 16 + k * 4, j * 16, 1, 16, 0xcb9a60); rect(i * 16 + k * 4 + 3, j * 16, 1, 16, 0x8c5c33)
+    end
+  end end end
+  if more then more() end
+end
+version("parquet", 1, function() slats(false, { 0xad7843, 0xb8824a, 0xb27d47, 0xc18c52 }) end)
+version("parquet", 2, function() slats(false, { 0xa87340, 0xbb8850, 0xa36f3d, 0xb17c46 }) end)
+version("parquet", 3, function() slats(false, { 0xb8824a, 0xad7843, 0xa36f3d, 0xbb8850 }, function() crack(4, 7, 3, 0x7a4d2b); line(19, 25, 28, 22, 0x8c5c33) end) end)
+version("parquet", 4, function() slats(false, { 0xad7843, 0xa36f3d, 0xb8824a, 0xb27d47 }, function() rect(4, 16, 4, 13, R.wood[1]); rect(4, 16, 1, 13, INK); rect(16, 24, 9, 4, R.wood[1]); rect(16, 24, 9, 1, INK) end) end)
+
+--- Faces of walls: other stones, and what time did to them.
+local function face(name, k, draw) add(name .. ":face:v" .. k, draw) end
+local function vines(ramp)
+  for _ = 1, 4 do
+    local x, y = rnd(2, 28), 10
+    for _ = 1, rnd(9, 17) do px(x, y, ramp[2]); if rnd(1, 2) == 1 then px(x + 1, y, ramp[4]); px(x + 1, y + 1, ramp[3]) else px(x - 1, y, ramp[5]); px(x - 1, y + 1, ramp[3]) end; y = y + 1; x = x + rnd(-1, 1) end
+  end
+end
+face("stone_wall", 1, function() mortar(R.warm, 11, 6, FACE + 1, true); lip(R.warm); foot() end)
+face("stone_wall", 2, function() mortar(R.warm, 16, 6, FACE + 1, true); lip(R.warm); foot() end)
+face("stone_wall", 3, function() mortar(R.warm, 11, 6, FACE + 1, true); lip(R.warm); foot(); vines(R.leaf) end)
+face("stone_wall", 4, function() mortar(R.warm, 11, 6, FACE + 1, true); rect(11, 20, 10, 5, R.warm[1]); rect(11, 20, 10, 1, INK); crack(21, 16, 4, R.warm[1]); lip(R.warm); foot() end)
+face("castle_wall", 1, function() mortar(R.slate, 16, 9, FACE + 1); lip(R.slate); foot() end)
+face("castle_wall", 2, function() mortar(R.slate, 11, 9, FACE + 1); rect(14, 17, 4, 11, R.slate[4]); rect(15, 18, 2, 9, INK); lip(R.slate); foot() end)
+face("castle_wall", 3, function() mortar(R.slate, 16, 9, FACE + 1); lip(R.slate); foot(); vines(R.pine) end)
+face("castle_wall", 4, function() mortar(R.slate, 16, 9, FACE + 1); crack(9, 15, 6, R.slate[1]); lip(R.slate); foot() end)
+local function timber(more)
+  for i = 0, 3 do
+    post(i * 8, FACE + 1, 7, T - FACE - 1, R.wood, .22 + rnd(0, 3) * .03, .68 + rnd(0, 3) * .03); rect(i * 8 + 7, FACE + 1, 1, T - FACE - 1, R.wood[1])
+    local y = rnd(19, 25); px(i * 8 + 3, y, R.wood[1]); px(i * 8 + 3, y + 1, R.wood[1])
+  end
+  if more then more() end
+  lip(R.wood); foot()
+end
+local function beam() rect(0, 16, T, 3, R.wood[3]); rect(0, 16, T, 1, R.wood[5]); rect(0, 18, T, 1, R.wood[1]); for i = 0, 3 do px(i * 8 + 3, 17, R.iron[4]) end end
+face("wood_wall", 1, function() timber(beam) end)
+face("wood_wall", 2, function() timber(function() beam(); rect(9, 18, 14, 11, INK); rect(10, 19, 12, 9, R.fire[4]); rect(10, 19, 12, 3, R.fire[5]); rect(15, 19, 2, 9, R.wood[3]); rect(10, 23, 12, 1, R.wood[3]); rect(8, 28, 16, 2, R.wood[5]) end) end)
+face("wood_wall", 3, function() timber(beam); vines(R.leaf) end)
+face("wood_wall", 4, function() timber(function() beam(); line(3, 28, 14, 20, R.pale[3], 3); line(3, 28, 14, 20, R.pale[5]); px(5, 28, R.iron[2]); px(14, 21, R.iron[2]) end) end)
+local function crag(more)
+  rect(0, FACE, T, T - FACE, R.cave[2])
+  for i = 0, 9 do ball((i * 7 + rnd(0, 4)) % 33, 20 + i % 3 * 4 + rnd(0, 2), rnd(4, 7), rnd(5, 8), R.cave, .12, .7 + rnd(0, 3) * .04) end
+  if more then more() end
+  for x = 0, T - 1 do
+    local y = FACE - 1 + floor(wave(x, 1.6) + .5)
+    for k = 8, y - 1 do px(x, k, 0x2d2628) end
+    px(x, y - 2, R.cave[6]); px(x, y - 1, R.cave[5]); px(x, y, R.cave[1])
+  end
+  foot()
+end
+face("cave_wall", 1, function() crag() end)
+face("cave_wall", 2, function() crag(function() for _, p in ipairs { { 9, 28, 9 }, { 13, 29, 6 }, { 6, 29, 5 }, { 24, 27, 5 } } do for k = 0, p[3] do rect(p[1] - (p[3] - k) // 4, p[2] - k, 1 + (p[3] - k) // 2, 1, k % 3 == 0 and R.sea[6] or R.sea[5]) end; rect(p[1] + p[3] // 4, p[2] - p[3] // 2, 1, p[3] // 2, R.sea[4]) end end) end)
+face("cave_wall", 3, function() crag(); for _ = 1, 3 do local x, y = rnd(3, 28), 12; for _ = 1, rnd(8, 15) do px(x, y, R.earth[5]); px(x + 1, y, R.earth[2]); y = y + 1; x = x + rnd(-1, 1) end end end)
+face("cave_wall", 4, function() crag(function() moss(6) end) end)
+
+-- What hangs on a wall. Nobody can take it, so the DM does not need to know.
+local function hangs(name, draw) add("hung:" .. name, function() draw(); outline() end) end
+hangs("torch", function() line(15, 27, 16, 20, R.wood[4], 2); rect(13, 24, 6, 2, R.iron[3]); rect(14, 19, 4, 2, R.cloth[4]); flame(16, 19, 7, 11) end)
+local function banner(ramp, sign)
+  rect(8, 13, 16, 2, R.brass[3]); rect(8, 13, 16, 1, R.brass[5])
+  for y = 15, 29 do for x = 10, 21 do if y < 26 or abs(x - 15.5) > (y - 25) * 1.3 then px(x, y, tone(ramp, .5 + sin(x * .9) * .1, x, y, .3)) end end end
+  rect(10, 15, 1, 11, R.brass[4]); rect(21, 15, 1, 11, R.brass[4]); sign()
+end
+hangs("banner:1", function() banner(R.red, function() rect(15, 18, 2, 6, R.brass[5]); rect(13, 20, 6, 2, R.brass[5]) end) end)
+hangs("banner:2", function() banner(R.pine, function() oval(16, 21, 2.6, 2.6, R.brass[5]); oval(16, 21, 1.2, 1.2, R.pine[3]) end) end)
+hangs("banner:3", function() banner(R.sea, function() for i = 0, 3 do rect(13 + i, 18 + i * 2, 6 - i * 2 > 0 and 6 - i * 2 or 1, 1, R.paper[6]) end end) end)
+hangs("arms", function() line(9, 27, 22, 15, R.iron[5], 2); line(22, 27, 9, 15, R.iron[4], 2); ball(16, 21, 5, 5.4, R.red, .2, 1); ball(16, 21, 1.6, 1.8, R.brass, .4, 1) end)
+hangs("herbs", function() rect(6, 15, 20, 1, R.wood[5]); for i, x in ipairs { 8, 13, 18, 23 } do line(x, 16, x, 18, R.cloth[5]); ball(x, 21, 2, 3.4, i % 2 == 0 and R.bog or R.leaf, .3, 1); px(x, 23, ({ R.red, R.violet, R.brass, R.red })[i][5]) end end)
+hangs("shelf", function() rect(6, 22, 20, 2, R.wood[5]); rect(6, 24, 20, 1, R.wood[2]); post(8, 17, 4, 5, R.sea, .3, 1); post(14, 18, 3, 4, R.red, .3, 1); post(19, 16, 4, 6, R.leaf, .3, 1); rect(20, 15, 2, 1, R.paper[4]) end)
+hangs("pans", function() rect(6, 15, 20, 1, R.iron[4]); for i, x in ipairs { 9, 16, 23 } do line(x, 16, x, 19, R.iron[3]); ball(x, 22, 2.6 + i % 2, 2.6 + i % 2, i == 2 and R.brass or R.iron, .2, 1) end end)
+add("extra:cobweb", function()
+  for i = 0, 4 do line(0, 0, ({ 13, 12, 9, 5, 0 })[i + 1], ({ 0, 5, 9, 12, 13 })[i + 1], 0xb9bdb9) end
+  for k = 4, 10, 3 do line(k, 0, floor(k * .75), floor(k * .75), 0x8f9592); line(floor(k * .75), floor(k * .75), 0, k, 0x8f9592) end
+end)
+
+-- Where two grounds meet: a handful of one on the other, in the middle of the tile. blocks.ts pushes it to the edge.
+local function stray(name, n, draw) for k = 1, n do add(name .. ":" .. k, function() draw(k) end) end end
+local function around(n, f) for _ = 1, n do f(16 + rnd(-6, 6), 16 + rnd(-5, 5)) end end
+stray("stray_stone", 3, function(k) around(2 + k, function(x, y) local w = rnd(2, 3); rect(x - w, y - 1, 2 * w, 4, INK); rect(x - w + 1, y - 2, 2 * w - 2, 4, R.stone[4]); rect(x - w + 1, y - 2, 2 * w - 2, 1, R.stone[5]) end) end)
+stray("stray_wood", 2, function() around(3, function(x, y) local a = rnd(-2, 2); line(x - 4, y, x + 4, y + a, R.wood[2], 3); line(x - 4, y, x + 4, y + a, R.wood[4], 2); line(x - 4, y, x + 3, y + a, R.wood[5]) end) end)
+stray("stray_tuft", 3, function(k) around(1 + k, function(x, y) blades(x - 2, y + 3, R.leaf, 3) end) end)
+stray("stray_earth", 2, function() around(4, function(x, y) oval(x, y, rnd(2, 4), rnd(1, 2) + .5, R.earth[3]); px(x - 1, y - 1, R.earth[5]); px(x + 1, y, R.earth[4]) end) end)
+stray("stray_sand", 2, function() around(4, function(x, y) oval(x, y, rnd(2, 4), rnd(1, 2) + .5, R.sand[3]); px(x, y - 1, R.sand[5]); px(x + 1, y, R.sand[4]) end) end)
+stray("stray_snow", 2, function() around(3, function(x, y) oval(x, y + 1, 4, 2.4, R.snow[2]); oval(x, y, 4, 2.4, R.snow[5]); px(x - 1, y - 1, R.snow[6]) end) end)
+stray("shell", 2, function(k) around(k, function(x, y) ball(x, y, 2.6, 2.2, k == 1 and R.red or R.paper, .5, 1); line(x, y + 1, x - 1, y - 1, R.paper[2]) end); pebble(21, 19, 2, R.stone) end)
+stray("reeds", 2, function() around(5, function(x, y) local h = rnd(7, 12); line(x, y + 6, x + rnd(-1, 1), y + 6 - h, R.bog[5]); rect(x, y + 5 - h, 2, 4, R.earth[2]); px(x, y + 5 - h, R.earth[4]) end) end)
+stray("leaves", 2, function() around(6, function(x, y) local c = ({ R.brass[3], R.red[4], R.leaf[5], R.earth[5] })[rnd(1, 4)]; rect(x, y, 2, 1, c); px(x + 1, y - 1, c); px(x, y + 1, INK, 90) end) end)
 
 -- Things ---------------------------------------------------------------
 
@@ -603,6 +813,42 @@ thing("tree:2", function()
     for x = floor(16 - w), floor(15 + w) do px(x, base + 1, R.pine[1]) end
   end
 end, { 17, 57, 12, 5 }, true)
+--- Snow lies on what the upper left lights.
+local function snowed(n)
+  for x = 0, T - 1 do
+    local last = -9
+    for y = 0, H - 1 do if filled(x, y) then
+      if y - last > 7 then for k = 0, rnd(1, n) do if filled(x, y + k) then px(x, y + k, k == n and R.snow[3] or R.snow[k == 0 and 6 or 5]) end end end
+      last = max(last, y)
+      if y % 9 > 6 and rnd(1, 3) == 1 and y < 52 then px(x, y, R.snow[5]) end
+    end end
+  end
+end
+thing("tree:snow", function()
+  trunk(4)
+  for i = 0, 3 do
+    local top, w, base = 6 + i * 9, 6 + i * 2.7, 24 + i * 9
+    for y = top, base do
+      local k = (y - top) / (base - top)
+      local r = 1 + w * k + (y % 3 == 0 and 1 or 0)
+      for x = floor(16 - r), floor(15 + r) do
+        local white = k < .34 + sin(x * 1.3) * .14
+        px(x, y, white and R.snow[x < 17 and 6 or 4] or tone(R.pine, .7 - (x - 16 + r) / (2 * r) * .5 - k * .12, x, y, .5))
+      end
+    end
+    for x = floor(16 - w), floor(15 + w) do px(x, base + 1, R.pine[1]) end
+  end
+end, { 17, 57, 12, 5 }, true)
+thing("tree:snow2", function()
+  trunk(5); crown({ { 9, 34, 8, 8 }, { 23, 33, 8.5, 8.5 }, { 16, 39, 9, 7, .62 }, { 11, 23, 8, 8 }, { 21, 22, 8, 8.5 }, { 16, 16, 8, 8, .9 } }, R.pine); snowed(5)
+end, { 17, 57, 13, 5 }, true)
+thing("tree:bare", function()
+  post(13, 30, 6, 29, R.warm, .1, .8); rect(11, 57, 10, 2, R.warm[2])
+  for _, b in ipairs { { 16, 34, 5, 18 }, { 16, 32, 27, 14 }, { 15, 42, 4, 32 }, { 17, 40, 28, 28 }, { 16, 30, 16, 8 } } do line(b[1], b[2], b[3], b[4], R.warm[2], 3); line(b[1], b[2], b[3], b[4], R.warm[4], 2); line(b[3], b[4], b[3] + (b[3] < 16 and -3 or 3), b[4] - 5, R.warm[3]) end
+  oval(16, 45, 1.6, 2.6, INK)
+end, { 17, 57, 11, 4 }, true)
+thing("bush:snow", function() crown({ { 10, 20, 7.5, 7 }, { 22, 21, 7.5, 6.5, .9 }, { 16, 24, 9, 4.5, .6 } }, R.pine); snowed(4) end, { 17, 27, 13, 4 })
+thing("rock:snow", function() ball(17, 18, 11, 10, R.stone, .05, .95); ball(9, 23, 6, 5, R.stone, .1, .9); snowed(5) end, { 17, 26, 14, 4 })
 thing("bush", function()
   crown({ { 9, 21, 7, 6.5 }, { 23, 21, 7, 6.5 }, { 16, 16, 8, 7.5, .92 }, { 16, 23, 8, 5, .6 } }, R.leaf)
   for _, p in ipairs { { 9, 22 }, { 17, 14 }, { 23, 20 }, { 15, 24 } } do rect(p[1], p[2], 2, 2, R.red[4]); px(p[1], p[2], R.red[6]) end
@@ -644,6 +890,13 @@ thing("chair", function()
   box(9, 5, 14, 4, R.wood, 4); rect(13, 9, 2, 7, R.wood[3]); rect(17, 9, 2, 7, R.wood[3])
   box(8, 15, 16, 7, R.wood, 5); rect(8, 21, 16, 2, R.wood[2]); post(8, 23, 3, 5, R.wood, .2, .6); post(21, 23, 3, 5, R.wood, .2, .6)
 end, { 17, 27, 10, 3 })
+thing("chair:back", function()
+  post(8, 20, 3, 8, R.wood, .2, .6); post(21, 20, 3, 8, R.wood, .2, .6); box(8, 14, 16, 7, R.wood, 5)
+  post(9, 9, 2, 17, R.wood, .3, .8); post(21, 9, 2, 17, R.wood, .3, .8); box(9, 9, 14, 5, R.wood, 4); box(9, 17, 14, 4, R.wood, 4)
+end, { 17, 27, 10, 3 })
+thing("chair:side", function()
+  post(9, 5, 3, 22, R.wood, .3, .8); rect(9, 5, 3, 1, R.wood[6]); box(10, 15, 14, 5, R.wood, 5); rect(10, 19, 14, 2, R.wood[2]); post(21, 20, 3, 8, R.wood, .2, .6); post(9, 20, 3, 8, R.wood, .2, .6)
+end, { 17, 27, 10, 3 })
 thing("bed", function()
   box(4, 1, 24, 30, R.wood, 3); box(4, 1, 24, 4, R.wood, 4); rect(6, 5, 20, 22, R.paper[5])
   box(8, 6, 16, 7, R.snow, 4); rect(9, 11, 14, 1, R.snow[2]); rect(6, 13, 20, 1, R.paper[3])
@@ -677,6 +930,26 @@ thing("crate", function()
   line(7, 24, 23, 14, R.wood[5], 2); line(7, 26, 24, 16, R.wood[1])
   frame(4, 12, 24, 16, R.wood[4]); frame(5, 13, 22, 14, R.wood[5]); rect(4, 27, 24, 1, R.wood[1])
   for _, p in ipairs { { 5, 13 }, { 26, 13 }, { 5, 26 }, { 26, 26 } } do px(p[1], p[2], R.iron[5]) end
+end, { 17, 27, 14, 4 })
+thing("barrel:1", function()
+  post(6, 10, 20, 16, R.wood, .1, .85); post(8, 7, 16, 23, R.wood, .1, .85)
+  for _, x in ipairs { 11, 15, 20 } do rect(x, 10, 1, 18, R.wood[2]) end
+  for _, y in ipairs { 12, 22 } do post(6, y, 20, 3, R.iron, .1, 1); rect(6, y + 2, 20, 1, R.iron[1]) end
+  oval(16, 8, 8, 3.2, R.wood[1]); for _, p in ipairs { { 12, 8 }, { 19, 8 }, { 16, 6 }, { 15, 9 } } do ball(p[1], p[2], 2.7, 2.5, R.red, .3, 1); px(p[1], p[2] - 3, R.leaf[4]) end
+end, { 17, 28, 11, 4 })
+thing("barrel:2", function()
+  ball(11, 20, 8, 8.6, R.wood, .2, .9); post(4, 13, 14, 15, R.wood, .1, .85)
+  for _, y in ipairs { 15, 23 } do post(4, y, 14, 2, R.iron, .1, 1) end; oval(11, 13, 7, 2.8, R.wood[1]); oval(11, 12.7, 6, 2, R.wood[5])
+  ball(23, 21, 5.6, 7, R.cloth, .2, .95); rect(21, 12, 4, 3, R.cloth[4]); rect(20, 15, 6, 1, R.red[4])
+end, { 17, 27, 13, 4 })
+thing("crate:1", function()
+  box(4, 14, 17, 14, R.wood, 3); frame(4, 14, 17, 14, R.wood[5]); line(6, 25, 18, 16, R.wood[5], 2)
+  box(8, 3, 14, 11, R.pale, 3); frame(8, 3, 14, 11, R.pale[5]); rect(8, 8, 14, 1, R.pale[1]); box(21, 18, 8, 10, R.pale, 3); frame(21, 18, 8, 10, R.pale[4])
+end, { 17, 27, 14, 4 })
+thing("crate:2", function()
+  box(4, 10, 24, 18, R.wood, 3); frame(4, 10, 24, 18, R.wood[5]); rect(6, 11, 20, 6, R.wood[1])
+  for i = 0, 5 do ball(8 + i * 3.4, 11 + i % 2, 2.6, 2.6, i % 3 == 0 and R.leaf or i % 3 == 1 and R.fire or R.brass, .2, .9) end
+  rect(4, 16, 24, 1, R.wood[6]); rect(5, 21, 22, 1, R.wood[1])
 end, { 17, 27, 14, 4 })
 local BOOKS = { R.red, R.sea, R.leaf, R.brass, R.violet, R.warm }
 thing("bookshelf", function()
@@ -844,19 +1117,60 @@ local function plate(name, ramp, m)
   end)
 end
 plate("brass", R.brass, 4)
-plate("felt", { 0x081511, 0x0d211b, 0x17392f, 0x1f4c3f, 0x2f6655, 0x47836f }, 4)
-plate("off", { 0x081511, 0x0d1d18, 0x142b24, 0x1a352c, 0x23443a, 0x2c5246 }, 4)
+plate("felt", { 0x050e09, 0x09190f, 0x0f2a1b, 0x173c28, 0x27573b, 0x3c7552 }, 4)
+plate("off", { 0x050e09, 0x08150d, 0x0d2016, 0x12291d, 0x1a3627, 0x234531 }, 4)
 --- The sunken box text is typed into, and the tray dice fall into.
-piece("inset", 16, function(n) rect(0, 0, n, n, 0x0a1914); rings(n, { INK, 0x2b5548 }); rect(2, 2, n - 4, 2, 0x060f0c); rect(2, 2, 1, n - 4, 0x060f0c); cut(n, 2); studs(n, 1, INK) end)
+piece("inset", 16, function(n) rect(0, 0, n, n, 0x06120b); rings(n, { INK, 0x224a33 }); rect(2, 2, n - 4, 2, 0x030a06); rect(2, 2, 1, n - 4, 0x030a06); cut(n, 2); studs(n, 1, INK) end)
 piece("tray", 24, function(n)
   rect(0, 0, n, n, 0x341d13); rings(n, { INK, R.wood[5], R.wood[3], INK }); rect(4, 4, n - 8, 3, 0x1f100a); rect(4, 7, 2, n - 11, 0x271510); cut(n, 2); studs(n, 1, INK); studs(n, 2, R.brass[4])
 end)
 piece("arrow", 16, function() for i = 0, 4 do rect(3 + i, 5 + i, 10 - i * 2, 1, i == 0 and R.brass[5] or R.brass[4]); px(3 + i, 6 + i, INK); px(12 - i, 6 + i, INK) end end)
---- The cloth of the table.
-piece("cloth", 64, function(n)
-  rect(0, 0, n, n, 0x10271f)
-  for y = 0, n - 1 do for x = 0, n - 1 do
-    local r = rnd(1, 100)
-    if (x + y) % 4 == 0 and r < 60 then px(x, y, 0x122b22) elseif (x - y) % 4 == 0 and r < 40 then px(x, y, 0x0e231c) elseif r < 3 then px(x, y, 0x16342a) end
-  end end
+--- The cloth of the table: ivy woven into dark green.
+piece("cloth", 96, function(n)
+  rect(0, 0, n, n, 0x0b1b12)
+  local function dot(x, y, c) px(floor(x) % n, floor(y) % n, c) end
+  local function leaf(cx, cy, dx, dy)
+    for a = 0, 11, .5 do
+      local w = 3.6 * sin(min(1, a / 11) ^ .7 * pi)
+      for b = -w, w, .5 do dot(cx + dx * a - dy * b, cy + dy * a + dx * b, b < 0 and 0x10271a or 0x0e2217) end
+    end
+    for a = 1, 9, .5 do dot(cx + dx * a, cy + dy * a, 0x0b1b12) end
+  end
+  for k = 0, 1 do
+    local function stem(y) return 24 + k * 48 + 9 * sin((y / n + k * .5) * 2 * pi) end
+    for y = 0, n - 1 do dot(stem(y), y, 0x12291c); dot(stem(y) + 1, y, 0x0e2217) end
+    for i = 0, 5 do
+      local y, s = i * 16 + k * 8 + 4, i % 2 == 0 and 1 or -1
+      leaf(stem(y) + s, y, s * .82, -.57)
+      for a = 0, 5 do dot(stem(y + 8) + s * (3 + 3 * sin(a)), y + 8 + 3 * math.cos(a), 0x12291c) end
+    end
+  end
+  for y = 0, n - 1 do for x = 0, n - 1 do if (x + y) % 3 == 0 and rnd(1, 3) == 1 then px(x, y, 0x07130c, 70) end end end
 end)
+--- The wood at night that stands behind everything, in three rows. It can be repeated to the right.
+do
+  local W = 320
+  T, H, ox, oy = W, 110, 0, 0
+  local s = Sprite(W, H, ColorMode.RGB)
+  img = Image(s.spec)
+  math.randomseed(11)
+  for row, c in ipairs { 0x12291c, 0x0c1e14, 0x06110b } do
+    local ground = 70 + row * 13
+    for x = 0, W - 1 do
+      local top = floor(ground + 4 * sin(x / W * 2 * pi * (row + 1) + row) + 1.5 * sin(x / W * 2 * pi * 7))
+      rect(x, top, 1, H - top, c)
+    end
+    for i = 0, 15 + row * 2 do
+      local x, tall = i * W // (16 + row * 2) + rnd(-7, 7), rnd(26, 52) - row * 2
+      local base = ground + 6
+      for y = 0, tall do
+        local k = y / tall
+        local r = 1 + k * (6 + tall / 8) * (.62 + .38 * ((k * 6) % 1))
+        for a = -floor(r), floor(r) do px((x + a) % W, floor(base - tall + y), c) end
+      end
+    end
+  end
+  s.cels[1].image = img
+  s:saveCopyAs("src/assets/ui/forest.png")
+  s:close()
+end

@@ -2,8 +2,9 @@
   // A small place to look at before the adventure starts, made of the same blocks as every map.
   import type { Cell, MapView } from './api'
   import { arrange } from './blocks'
+  import { animate } from './live'
   import { S, paintMap } from './paint'
-  import { loaded } from './tiles'
+  import { TILE, loaded } from './tiles'
 
   const ROWS = [
     'TTTTTgTTTTgTT',
@@ -34,13 +35,19 @@
   const map: MapView = { name: '', width: ROWS[0].length, height: ROWS.length, cells, player: { x: 0, y: 0 }, people: [] }
 
   let canvas = $state<HTMLCanvasElement>()
+  let moving = $state<HTMLCanvasElement>()
+  const arranged = arrange(map)
   loaded.then((image) => {
     const c = canvas?.getContext('2d')
-    if (c) paintMap(c, image, map, arrange(map))
+    if (c) paintMap(c, image, map, arranged)
+  })
+  $effect(() => {
+    if (moving) return animate(moving, map, arranged.lights)
   })
 </script>
 
 <canvas bind:this={canvas} width={map.width * S} height={map.height * S} aria-hidden="true"></canvas>
+<canvas class="moving" bind:this={moving} width={map.width * TILE} height={map.height * TILE} aria-hidden="true"></canvas>
 
 <style>
   canvas {
@@ -50,5 +57,8 @@
     height: 100%;
     object-fit: cover;
     object-position: 50% 60%;
+  }
+  .moving {
+    image-rendering: pixelated;
   }
 </style>

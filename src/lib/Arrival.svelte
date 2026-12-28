@@ -29,7 +29,7 @@
     top: 0;
     bottom: 0;
     width: 50.5%;
-    background: #0a1914 url('../assets/ui/cloth.png') 0 0 / 128px;
+    background: #0b1b12 url('../assets/ui/cloth.png') 0 0 / 192px;
     image-rendering: pixelated;
     animation: close 0.55s cubic-bezier(0.3, 0, 0.3, 1) backwards;
     transition: transform 0.7s cubic-bezier(0.5, 0, 0.7, 0.4);

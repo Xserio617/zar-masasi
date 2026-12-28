@@ -7,6 +7,7 @@ const KEY: Record<string, [string, string | null]> = {
   g: ['grass', null], d: ['dirt', null], w: ['water', null], p: ['parquet', null], s: ['stone_floor', null],
   W: ['stone_wall', null], D: ['stone_wall', 'door'], L: ['stone_wall', 'locked_door'],
   t: ['parquet', 'table'], f: ['parquet', 'fireplace'], c: ['carpet', null], F: ['stone_wall', 'fireplace'],
+  h: ['parquet', 'chair'], S: ['snow', null], k: ['cobblestone', null], B: ['parquet', 'barrel'],
   e: ['grass', 'tent'], b: ['parquet', 'bed'], T: ['grass', 'tree'],
 }
 /** '?' is a tile the player has not seen. */
@@ -14,8 +15,10 @@ function map(...rows: string[]): MapView {
   const cells = [...rows.join('')].map((k): Cell | null => (k === '?' ? null : { ground: KEY[k][0], object: KEY[k][1] }))
   return { name: '', width: rows[0].length, height: rows.length, cells, player: { x: 0, y: 0 }, people: [] }
 }
-const at = (pieces: Piece[], x: number, y: number) => pieces.filter((p) => p.x === x && p.y === y).map((p) => (p.part ? `${p.tile} ${p.part}` : p.tile))
-const ground = (m: MapView, x: number, y: number) => at(arrange(m).ground, x, y).filter((t) => !/:\d/.test(t))
+/** Which version of a drawing was chosen is left to chance. */
+const plain = (tile: string) => tile.replace(/:v\d$/, '').replace(/:(single|h|v|inner)b$/, ':$1')
+const at = (pieces: Piece[], x: number, y: number) => pieces.filter((p) => p.x === x && p.y === y).map((p) => (p.part ? `${plain(p.tile)} ${p.part}` : plain(p.tile)))
+const ground = (m: MapView, x: number, y: number) => at(arrange(m).ground.filter((p) => !p.dx && !p.dy), x, y).filter((t) => !/:\d|^hung|^extra/.test(t))
 const things = (m: MapView, x: number, y: number) => at(arrange(m).objects, x, y).filter((t) => !/:\d/.test(t))
 
 test('a lone pond has a shore on every side, over the grass around it', () => {
@@ -122,6 +125,63 @@ test('the same map always looks the same, and every piece is drawn', () => {
   const a = arrange(map(...rows))
   expect(arrange(map(...rows))).toEqual(a)
   for (const p of [...a.ground, ...a.objects, ...a.fog]) expect(tiles, p.tile).toHaveProperty([p.tile])
+})
+
+const field = (k: string, n = 14) => map(...Array.from({ length: n }, () => k.repeat(n)))
+const versions = (m: MapView) => new Set(arrange(m).ground.filter((p) => !p.part && !/:\d/.test(p.tile)).map((p) => p.tile))
+
+test('a large floor is laid from several versions of its texture', () => {
+  for (const k of ['g', 'd', 's', 'p', 'k', 'S', 'w']) expect(versions(field(k)).size, k).toBe(5)
+  // Most of it is whole.
+  const worn = arrange(field('s')).ground.filter((p) => /:v[34]$/.test(p.tile)).length
+  expect(worn).toBeGreaterThan(5)
+  expect(worn).toBeLessThan(80)
+})
+
+test('a ragged edge has two shapes, but only one within a tile', () => {
+  const m = map('g'.repeat(20), 'd'.repeat(20))
+  const shapes = Array.from({ length: 20 }, (_, x) => new Set(arrange(m).ground.filter((p) => p.x === x && p.y === 0 && /^grass:hb?$/.test(p.tile)).map((p) => p.tile)))
+  expect(shapes.every((s) => s.size === 1)).toBe(true)
+  expect(new Set(shapes.flatMap((s) => [...s])).size).toBe(2)
+})
+
+test('some of one ground lies on the other where they meet, and nowhere else', () => {
+  const strays = (m: MapView) => arrange(m).ground.filter((p) => /^(stray|shell|reeds)/.test(p.tile))
+  const m = map(...Array.from({ length: 10 }, () => 'gggggkkkkk'))
+  expect(strays(m).length).toBeGreaterThan(2)
+  for (const p of strays(m)) expect(p.x + (p.dx ?? 0)).toBeGreaterThan(3.9)
+  for (const p of strays(m)) expect(p.x + (p.dx ?? 0)).toBeLessThan(5.1)
+  expect(strays(field('g'))).toEqual([])
+  expect(strays(map('g?', 'g?'))).toEqual([])
+})
+
+test('things hang on walls indoors, but not behind furniture or outside', () => {
+  const hung = (...rows: string[]) => arrange(map(...rows)).ground.filter((p) => p.tile.startsWith('hung:'))
+  expect(hung('W'.repeat(20), 'p'.repeat(20)).length).toBeGreaterThan(2)
+  expect(hung('W'.repeat(20), 'f'.repeat(20))).toEqual([])
+  expect(hung('W'.repeat(20), 'g'.repeat(20))).toEqual([])
+})
+
+test('a chair turns to its table and is pushed under it', () => {
+  const chairs = (...rows: string[]) => arrange(map(...rows)).objects.filter((p) => p.tile.startsWith('chair'))
+  expect(chairs('t', 'h')).toEqual([{ tile: 'chair:back', x: 0, y: 1, dy: expect.any(Number) }])
+  expect(chairs('ht')).toEqual([{ tile: 'chair:side', x: 0, y: 0, dx: expect.any(Number) }])
+  expect(chairs('th')).toEqual([{ tile: 'chair:side', x: 1, y: 0, dx: expect.any(Number), flip: true }])
+  expect(chairs('t', 'h')[0].dy).toBeLessThan(0)
+  expect(chairs('h')).toEqual([{ tile: 'chair', x: 0, y: 0 }])
+})
+
+test('furniture stands against the wall behind it', () => {
+  const barrel = (...rows: string[]) => arrange(map(...rows)).objects.find((p) => p.tile.startsWith('barrel'))!
+  expect(barrel('W', 'B').dy).toBeLessThan(-0.1)
+  expect(Math.abs(barrel('p', 'B').dy ?? 0)).toBeLessThan(0.1)
+})
+
+test('trees do not stand in rows, and snow lies on them in the snow', () => {
+  const trees = (m: MapView) => arrange(m).objects.filter((p) => p.tile.startsWith('tree'))
+  expect(new Set(trees(field('T', 5)).map((p) => p.dx)).size).toBeGreaterThan(10)
+  expect(trees(field('T', 5)).some((p) => p.tile.includes('snow'))).toBe(false)
+  expect(trees(map('SSS', 'STS', 'SSS'))[0].tile).toMatch(/snow|bare/)
 })
 
 test('every texture the DM can name can be arranged', () => {

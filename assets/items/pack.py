@@ -1,30 +1,53 @@
-"""Puts the pictures of items.py on two sheets: python assets/items/pack.py FOLDER"""
+"""Draws the items of the bag and what the hero wears: python assets/items/pack.py
+
+things.js holds the drawings and pen.js how they are painted; Chrome turns them into pictures.
+"""
 import json
+import pathlib
 import re
-import sys
+import subprocess
+import tempfile
 
 from PIL import Image
 
-folder = sys.argv[1]
-source = open("assets/items/items.py", encoding="utf8").read()
-layers = re.findall(r'"(\w+)": (?:\(|None)', source[source.index("LAYERS = {"):source.index("def arrowless")])
-items = [n.rstrip("_") for n in re.findall(r"\w+", source.split("for f in (")[1].split(")}")[0])]
-
+CHROME = "C:/Program Files/Google/Chrome/Application/chrome.exe"
 CELL, COLS = 128, 8
-sheet = Image.new("RGBA", (CELL * COLS, CELL * -(-len(items) // COLS)))
+page = pathlib.Path("assets/items/draw.html").resolve().as_uri()
+
+
+def run(query, *args):
+    with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as home:
+        call = [CHROME, "--headless=new", f"--user-data-dir={home}", "--hide-scrollbars", "--allow-file-access-from-files",
+                "--default-background-color=00000000", "--virtual-time-budget=20000", *args, f"{page}?{query}"]
+        return subprocess.run(call, capture_output=True, check=True).stdout.decode("utf8")
+
+
+def names(query):
+    return re.search(r"<title>(.*?)</title>", run(query, "--dump-dom"))[1].split()
+
+
+def picture(query, w, h):
+    with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as folder:
+        file = pathlib.Path(folder) / "p.png"
+        run(query, f"--window-size={w},{h}", f"--screenshot={file}")
+        return Image.open(file).convert("RGBA").crop((0, 0, w, h))
+
+
+items = names("items")
+rows = -(-len(items) // COLS)
+big = picture("items", 256 * COLS, 256 * rows)
+sheet = Image.new("RGBA", (CELL * COLS, CELL * rows))
 places = {}
 for i, name in enumerate(items):
-    at = i % COLS, i // COLS
+    x, y = i % COLS, i // COLS
     # A little room around each, so that nothing touches its frame.
-    picture = Image.open(f"{folder}/{name}.png").resize((112, 112), Image.LANCZOS)
-    sheet.paste(picture, (at[0] * CELL + 8, at[1] * CELL + 8))
-    places[name] = at
-sheet.save("src/assets/items.webp", quality=90, method=6)
+    small = big.crop((x * 256, y * 256, x * 256 + 256, y * 256 + 256)).resize((116, 116), Image.LANCZOS)
+    sheet.paste(small, (x * CELL + 6, y * CELL + 6))
+    places[name] = x, y
+sheet.save("src/assets/items.webp", quality=92, method=6)
 with open("src/assets/items.json", "w", newline="\n") as out:
     out.write("{\n" + ",\n".join(f'  "{n}": [{x}, {y}]' for n, (x, y) in places.items()) + "\n}\n")
 
-hero = Image.new("RGBA", (288 * len(layers), 384))
-for i, name in enumerate(layers):
-    hero.paste(Image.open(f"{folder}/dummy_{name}.png"), (i * 288, 0))
-hero.save("src/assets/hero.webp", quality=88, method=6)
+layers = names("hero")
+picture("hero", 288 * len(layers), 384).save("src/assets/hero.webp", quality=90, method=6)
 print(len(items), "items,", len(layers), "layers:", *layers)

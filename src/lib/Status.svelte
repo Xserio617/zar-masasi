@@ -30,7 +30,7 @@
 {#if view.party.length}
   <div class="party" role="group" aria-label={t(lang, 'party.title')}>
     {#each view.party as { character: p } (p.name)}
-      {const hp = $derived(view.fight?.team.find((f) => f.name === p.name)?.hp ?? p.hp)}
+      {const hp = $derived((view.fight?.result ? undefined : view.fight?.team.find((f) => f.name === p.name)?.hp) ?? p.hp)}
       <div class="friend">
         <Token {lang} name={p.name} colour={colourOf(p.name)} friend size={30} />
         <span class="name">{p.name}</span>

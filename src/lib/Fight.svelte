@@ -152,11 +152,11 @@
   </header>
 
   {#if !alone}
-    <div class="foes" role="radiogroup" aria-label={t(lang, 'fight.team')}>
+    <div class="foes team" role="radiogroup" aria-label={t(lang, 'fight.team')}>
       {#each fight.team as f, i (f.name)}
         <button
           role="radio"
-          class={['foe', { out: f.life !== 'awake' }]}
+          class={['foe', { out: f.life === 'dead' }]}
           aria-checked={helped === f.name}
           disabled={busy || !fight.aid.some((a) => a.targets.includes(f.name))}
           onclick={() => (helped = helped === f.name ? '' : f.name)}
@@ -327,8 +327,13 @@
   }
   .foes {
     display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(230px, 1fr));
+    grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
     gap: 10px;
+  }
+  .team {
+    grid-template-columns: none;
+    grid-auto-columns: minmax(0, 1fr);
+    grid-auto-flow: column;
   }
   .foe {
     display: grid;
@@ -445,7 +450,7 @@
   }
   .attacks {
     display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(250px, 1fr));
+    grid-template-columns: repeat(auto-fill, minmax(210px, 1fr));
     gap: 8px;
   }
   .attack {
@@ -482,5 +487,50 @@
     align-items: center;
     justify-content: space-between;
     gap: 12px 20px;
+  }
+  /* On a low window the log makes room for the moves. */
+  @media (height < 900px) {
+    .fight {
+      gap: 6px;
+      overflow: auto;
+      padding-block: 6px;
+    }
+    h2 {
+      font-size: 24px;
+    }
+    .foe {
+      padding: 0 2px;
+      border-width: 6px;
+    }
+    .foes {
+      gap: 6px;
+    }
+    .stage {
+      grid-template-columns: 74px minmax(0, 1fr);
+      min-height: 70px;
+    }
+    canvas {
+      width: 74px;
+    }
+    .stage strong {
+      font-size: 22px;
+    }
+    .log {
+      min-height: 0;
+    }
+    .moves,
+    .attacks,
+    .others {
+      flex: none;
+      gap: 6px;
+    }
+    .attack {
+      padding: 0;
+      border-width: 4px;
+    }
+    .others .btn {
+      padding: 4px 12px;
+      font-size: 16px;
+    }
   }
 </style>

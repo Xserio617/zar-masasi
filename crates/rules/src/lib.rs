@@ -7,22 +7,23 @@ mod creation;
 mod dice;
 mod gear;
 mod growth;
+mod monsters;
 mod names;
+mod powers;
 mod vitals;
 
 pub use character::{
     Abilities, Ability, About, Character, Gender, Item, ItemIcon, ItemKind, Life, Skill, StoryItem,
 };
 pub use check::{CheckRequest, CheckResult, RollMode, ability_check};
-pub use combat::{
-    Attack, Mastery, Monster, Spent, Stats, Strike, cure, fair, foes_allowed, rest, roll_attack, roll_spell,
-    second_wind,
-};
+pub use combat::{Attack, Mastery, Strike, inspired, roll_attack, roll_spell};
 pub use creation::{Class, Species};
 pub use dice::Dice;
 pub use gear::{Slot, Worn, put_on, take_off};
 pub use growth::{Progress, gain, progress};
+pub use monsters::{Monster, Stats, fair, foes_allowed};
 pub use names::Names;
+pub use powers::{Spent, cure, healing_word, lay_on_hands, rest, second_wind};
 pub use vitals::{damage, death_save, heal};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, thiserror::Error)]

@@ -4,7 +4,7 @@ use zar_rules::{Dice, Life, Names, death_save, heal};
 use crate::{
     GameEvent, GameState, PastTurn, PlayerView, chapter,
     decide::{Deciding, Decision, Step},
-    fight, prompt,
+    fight, party, prompt,
     words::say,
 };
 
@@ -111,15 +111,8 @@ pub fn check_input<'a>(state: &GameState, input: &'a str) -> Result<&'a str, Tur
 /// Names for whoever appears in this turn. They have dice of their own, so that
 /// they do not change the rolls of the turn.
 fn new_names(state: &GameState, seed: u64) -> Names {
-    let on_map = state.map.iter().flat_map(|m| &m.people).map(|p| p.name.as_str());
-    let taken: Vec<&str> = state
-        .npcs
-        .iter()
-        .map(|n| n.name.as_str())
-        .chain(on_map)
-        .chain([state.character.name.as_str()])
-        .collect();
-    Names::draw(&mut Dice::from_seed(!seed), &taken)
+    let taken = state.all_names();
+    Names::draw(&mut Dice::from_seed(!seed), &taken.iter().map(String::as_str).collect::<Vec<_>>())
 }
 
 /// Turns the ways a reply can be unusable into errors.
@@ -232,6 +225,7 @@ pub async fn run_turn(
         on_event(LiveEvent::Game(event.clone()));
         events.push(event);
     };
+    party::welcome(&mut state, seed);
     let ended = fight::wrap_up(&mut state);
     let (note, opening) = open_turn(&mut state, &mut dice);
     opening.into_iter().for_each(&mut happened);

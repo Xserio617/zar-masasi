@@ -91,8 +91,19 @@ fn play_out(s: &mut GameState, seed: u64) -> Outcome {
             .max_by_key(|x| x.0);
         let action = if low && v.others.contains(&"second_wind") {
             FightAction::SecondWind
-        } else if low && v.others.contains(&"cure") {
-            FightAction::Cure
+        } else if low && v.aid.iter().any(|a| a.what == "lay_on_hands") {
+            FightAction::LayOnHands { target: None }
+        } else if low && v.aid.iter().any(|a| a.what == "cure") {
+            FightAction::Cure { target: None }
+        } else if v.others.contains(&"smite") {
+            FightAction::Smite
+        } else if v.others.contains(&"rage") {
+            FightAction::Rage
+        } else if v.action && v.others.contains(&"sorcery") {
+            FightAction::Sorcery
+        } else if v.others.contains(&"mark") {
+            let near = v.foes.iter().filter(|f| f.fate == Fate::Standing).min_by_key(|f| f.away).unwrap();
+            FightAction::Mark { target: near.name.clone() }
         } else if let Some((_, a, t)) = best {
             FightAction::Attack { with: a.with.clone(), target: t.name.clone() }
         } else if v.others.contains(&"approach") {
@@ -180,7 +191,7 @@ async fn unknown_targets_and_weapons_change_nothing() {
         let a = FightAction::Attack { with: with.into(), target: target.into() };
         assert_eq!(act(&mut s, a, 1), Err(FightError::NotNow));
     }
-    for a in [FightAction::Surge, FightAction::Cure, FightAction::SecondWind] {
+    for a in [FightAction::Surge, FightAction::Cure { target: None }, FightAction::SecondWind] {
         assert_eq!(act(&mut s, a, 1), Err(FightError::NotNow));
     }
     assert_eq!(s, before);
@@ -245,5 +256,126 @@ async fn fights_are_dangerous_but_fair() {
                 assert!(won >= 100, "{class:?} {list:?} {won}");
             }
         }
+    }
+}
+
+/// Begins a fight in which the hero acts, whatever the dice say.
+async fn begun(species: Species, class: Class, list: &[(&str, &str)]) -> GameState {
+    let mut s = GameState::new(Lang::Tr, "", Character::create("Ada", species, class));
+    s = turn(&s, vec![yard(), foes(list)]).await.0.unwrap().state;
+    act(&mut s, FightAction::Begin, 1).unwrap();
+    (s.character.hp, s.character.life) = (s.character.max_hp, Life::Awake);
+    s
+}
+fn others(s: &GameState) -> Vec<&'static str> {
+    view(s).others
+}
+fn hit(s: &mut GameState, with: &str, target: &str, seed: u64) -> Vec<FightEvent> {
+    act(s, FightAction::Attack { with: with.into(), target: target.into() }, seed).unwrap()
+}
+
+#[tokio::test]
+async fn a_raging_barbarian_hits_harder_and_is_hurt_less() {
+    let mut s = begun(Species::Human, Class::Barbarian, &[("Zombi", "zombie")]).await;
+    let axe = |s: &GameState| view(s).attacks.iter().find(|a| a.with == "greataxe").unwrap().plus;
+    let before = axe(&s);
+    act(&mut s, FightAction::Rage, 1).unwrap();
+    assert_eq!(axe(&s), before + 2);
+    assert!(view(&s).team[0].states.contains(&"raging") && !others(&s).contains(&"rage"));
+    let mut softened = false;
+    for seed in 0..60 {
+        let events = act(&mut s, FightAction::End, seed).unwrap();
+        softened |= events.iter().any(|e| matches!(e, FightEvent::Softened { what, .. } if what == "rage"));
+        s.character.hp = s.character.max_hp;
+    }
+    assert!(softened);
+}
+
+#[tokio::test]
+async fn a_paladin_smites_only_after_a_hit() {
+    let start = begun(Species::Human, Class::Paladin, &[("Zombi", "zombie")]).await;
+    assert_eq!(act(&mut start.clone(), FightAction::Smite, 1), Err(FightError::NotNow));
+    let mut smitten = false;
+    for seed in 0..60 {
+        let mut s = start.clone();
+        hit(&mut s, "longsword", "Zombi", seed);
+        if others(&s).contains(&"smite") {
+            let events = act(&mut s, FightAction::Smite, seed).unwrap();
+            let blow = |e: &FightEvent| matches!(e, FightEvent::Attack { with, strike, .. } if with == "smite" && strike.damage.len() >= 3);
+            assert!(events.iter().any(blow), "undead take a die more: {events:?}");
+            smitten = true;
+        }
+    }
+    assert!(smitten);
+}
+
+#[tokio::test]
+async fn a_mark_adds_to_every_hit_and_costs_nothing_to_move() {
+    for class in [Class::Ranger, Class::Warlock] {
+        let mut s = begun(Species::Human, class, &[("Zombi", "zombie")]).await;
+        act(&mut s, FightAction::Mark { target: "Zombi".into() }, 1).unwrap();
+        assert!(view(&s).foes[0].marked && !others(&s).contains(&"mark"));
+        let with = view(&s)
+            .attacks
+            .iter()
+            .find(|a| a.with == "longbow" || a.with == "eldritch_blast")
+            .unwrap()
+            .with
+            .clone();
+        let strikes: Vec<usize> = (0..40)
+            .flat_map(|seed| hit(&mut s.clone(), &with, "Zombi", seed))
+            .filter_map(|e| match e {
+                FightEvent::Attack { name, strike, .. } if name == "Ada" && strike.hit && !strike.crit => {
+                    Some(strike.damage.len())
+                }
+                _ => None,
+            })
+            .collect();
+        assert!(!strikes.is_empty() && strikes.iter().all(|&n| n == 2), "{class:?} {strikes:?}");
+    }
+}
+
+#[tokio::test]
+async fn an_orc_does_not_stay_down_the_first_time() {
+    let mut s = begun(Species::Orc, Class::Wizard, &[("Kurt", "wolf")]).await;
+    let mut events = vec![];
+    for seed in 0..200 {
+        if view(&s).result.is_some() {
+            break;
+        }
+        events.extend(act(&mut s, FightAction::End, seed).unwrap());
+    }
+    let at = |f: &dyn Fn(&FightEvent) -> bool| events.iter().position(f);
+    let stood = at(&|e| matches!(e, FightEvent::Did { what, .. } if what == "relentless")).unwrap();
+    let fell = at(&|e| matches!(e, FightEvent::Down { name } if name == "Ada")).unwrap();
+    assert!(stood < fell);
+}
+
+#[tokio::test]
+async fn dragon_fire_burns_once_and_hurts_even_those_who_dodge() {
+    let mut s = begun(Species::Dragonborn, Class::Fighter, &[("Zombi", "zombie")]).await;
+    let mut tries = 0;
+    while !view(&s).attacks.iter().any(|a| a.with == "breath") {
+        act(&mut s, FightAction::End, tries).unwrap();
+        s.character.hp = s.character.max_hp;
+        tries += 1;
+        assert!(tries < 20);
+    }
+    let events = hit(&mut s, "breath", "Zombi", 1);
+    assert!(events.iter().any(
+        |e| matches!(e, FightEvent::Attack { with, strike, .. } if with == "breath" && strike.total > 0)
+    ));
+    assert_eq!(s.character.breaths_left(), 1);
+}
+
+#[tokio::test]
+async fn a_monk_strikes_again_with_bare_hands() {
+    let mut s = begun(Species::Human, Class::Monk, &[("Zombi", "zombie")]).await;
+    let first = view(&s).attacks.iter().find(|a| a.with == "spear").is_some();
+    assert!(first);
+    hit(&mut s, "spear", "Zombi", 1);
+    if view(&s).foes[0].fate == Fate::Standing && !view(&s).action {
+        let fists = view(&s).attacks.into_iter().find(|a| a.with == "fists").unwrap();
+        assert!(fists.off_hand && fists.plus == 3);
     }
 }

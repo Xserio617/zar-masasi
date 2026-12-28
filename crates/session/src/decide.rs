@@ -10,7 +10,7 @@ use zar_rules::{
 };
 
 use crate::{
-    FactKind, GameEvent, GameState, Ground, Lang, Npc, Object, PastTurn, prompt, records,
+    FactKind, GameEvent, GameState, Ground, Lang, Npc, Object, PastTurn, party, prompt, records,
     state::{fold, same_name},
     tools::{self, filled, item_kind, on_record, parse},
     words::{self, say},
@@ -326,7 +326,8 @@ impl<'a> Deciding<'a> {
         let folded = fold(name);
         let given: Vec<&str> = self.names.women.iter().chain(&self.names.men).map(String::as_str).collect();
         let known =
-            std::iter::once(self.start).chain(&self.outcomes).any(|s| known_person(s, name).is_some());
+            std::iter::once(self.start).chain(&self.outcomes).any(|s| known_person(s, name).is_some())
+                || party::stranger(self.start, name).is_some();
         let mut words = folded.split(|c: char| !c.is_alphanumeric());
         if name.is_empty() || known || words.any(|w| given.iter().any(|g| fold(g) == w)) || self.told(&folded)
         {
@@ -366,7 +367,7 @@ impl<'a> Deciding<'a> {
             "paint_map" if !self.effects.iter().any(|e| e.call.name == "draw_map") => {
                 vec![Need::Map]
             }
-            "upsert_npc" => {
+            "upsert_npc" | "join_party" | "leave_party" | "tell_story" => {
                 let name = call.input.as_ref().ok().and_then(|i| i["name"].as_str()).unwrap_or_default();
                 self.person(name).map(Need::Person).into_iter().collect()
             }
@@ -555,7 +556,8 @@ fn walk(state: &mut GameState, m: &Move, on_event: &mut impl FnMut(GameEvent)) -
     let person = known_person(state, who);
     let able = if is_player { state.character.life == Life::Awake } else { person.is_none_or(|n| n.alive) };
     let here = is_player || on_map(state, who) || person.is_some_and(|_| is_here(state, who));
-    if !able || !here || same_name(who, to) {
+    let stays = same_name(to, "away") && party::companion(state, who).is_some();
+    if !able || !here || stays || same_name(who, to) {
         return None;
     }
     let name = if is_player { player.clone() } else { person.map_or(who, |n| &n.name).to_owned() };
@@ -660,6 +662,13 @@ impl Decision {
                             let en = "They have been in this place before.";
                             told.extend(back.then(|| lang.pick("Buraya daha önce de geldi.", en).to_owned()));
                         }
+                        Some(GameEvent::StoryTold { name, text }) => told.push(say!(
+                            lang,
+                            "{name}, karaktere kendi hikâyesinden şunu anlatıyor; bunu kendi ağzından, kendi sözleriyle \
+                             söylet: {text}",
+                            "{name} tells the character this about themselves; let them say it in their own words: \
+                             {text}"
+                        )),
                         Some(GameEvent::Settled { text, .. }) => {
                             told.push(say!(
                                 lang,
@@ -672,6 +681,8 @@ impl Decision {
                             | GameEvent::Heal { .. }
                             | GameEvent::FightBegins { .. }
                             | GameEvent::Rested { .. }
+                            | GameEvent::Joined { .. }
+                            | GameEvent::Left { .. }
                             | GameEvent::ItemGained { .. }
                             | GameEvent::ItemLost { .. },
                         ) => told.push(text),
@@ -703,6 +714,7 @@ impl Decision {
         }
         self.show_present(state, &left);
         self.bring_along(state, &before);
+        party::follow(state, &mut on_event);
         let c = &mut state.character;
         for item in &self.items {
             let item = &on_record(c, item);
@@ -719,6 +731,7 @@ impl Decision {
                 happened(GameEvent::LevelUp { level: c.level, max_hp: c.max_hp });
             }
         }
+        party::keep_up(state);
         told
     }
 

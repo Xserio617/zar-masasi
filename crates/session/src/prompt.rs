@@ -9,7 +9,7 @@ use zar_rules::{Gender, Life, Names};
 use crate::{
     GameEvent, GameState, Lang, Object, PastTurn, Scene,
     decide::Decision,
-    records, specs,
+    party, records, specs,
     state::same_name,
     text_en, text_tr,
     words::{self, say},
@@ -102,7 +102,7 @@ fn story(state: &GameState, history: &[PastTurn]) -> String {
 }
 
 /// Where things stand. The narrator gets only what the player can see.
-fn now(state: &GameState, for_dm: bool) -> String {
+fn now(state: &GameState, turn: usize, for_dm: bool) -> String {
     let (c, lang) = (&state.character, state.lang);
     let mut out = lang.pick("\n\n# Şu an", "\n\n# Now").to_owned();
     if c.life != Life::Awake {
@@ -163,6 +163,7 @@ fn now(state: &GameState, for_dm: bool) -> String {
             .collect();
         out.push_str(&say!(lang, "\nKayıtlı kişiler: {}.", "\nPeople on record: {}.", names.join(", ")));
     }
+    out.push_str(&party::told(state, turn as u32, for_dm));
     let open: Vec<_> = state.facts.iter().filter(|f| f.open).collect();
     if !open.is_empty() {
         out.push_str(lang.pick("\n\n# Açık kayıtlar", "\n\n# Open records"));
@@ -207,7 +208,8 @@ pub(crate) fn decide(
     let mut system = lang.pick(text_tr::DECIDE, text_en::DECIDE).to_owned();
     frame(&mut system, state);
     let mut text = story(state, history);
-    text.push_str(&now(state, true));
+    text.push_str(&now(state, history.len() + 1, true));
+    text.push_str(&party::offer(state, input));
     let hidden: Vec<_> = state.secrets.iter().filter(|s| !s.revealed).collect();
     if !hidden.is_empty() {
         text.push_str(lang.pick(
@@ -259,7 +261,7 @@ pub(crate) fn narrate(
     system.push_str(lang.pick("\n\nTürkçe yaz.", "\n\nWrite in English."));
     frame(&mut system, state);
     let mut text = story(state, history);
-    text.push_str(&now(state, false));
+    text.push_str(&now(state, history.len() + 1, false));
     if let Some(d) = decision {
         let people = state.npcs.iter().filter(|n| d.people.iter().any(|p| same_name(p, &n.name)));
         let mut involved: Vec<String> = people.map(|n| records::person(n, lang)).collect();

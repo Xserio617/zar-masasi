@@ -84,9 +84,9 @@ fn every_monster_can_fight() {
 #[test]
 fn a_lone_hero_meets_foes_they_can_beat() {
     use Monster::*;
-    assert_eq!(foes_allowed(1), (2, 50));
-    assert_eq!(foes_allowed(5), (5, 750));
-    let fits = |level, foes: &[Monster]| fair(level, foes);
+    assert_eq!(foes_allowed(1, 1), (2, 50));
+    assert_eq!(foes_allowed(5, 1), (5, 750));
+    let fits = |level, foes: &[Monster]| fair(level, 1, foes);
     assert!(fits(1, &[Wolf]) && fits(1, &[Bandit, Bandit]) && fits(1, &[Goblin]));
     assert!(!fits(1, &[Bandit, Bandit, Bandit]), "too many at once");
     assert!(!fits(1, &[Goblin, Goblin]), "too strong together");

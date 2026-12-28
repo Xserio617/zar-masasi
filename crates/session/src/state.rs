@@ -4,7 +4,7 @@ use zar_rules::{
     Character, CheckRequest, CheckResult, Monster, Progress, RuleError, progress, put_on, take_off,
 };
 
-use crate::{Fight, FightView, MAX_INPUT_CHARS, Map, MapView, Spot, fight};
+use crate::{Companion, CompanionView, Fight, FightView, MAX_INPUT_CHARS, Map, MapView, Spot, fight, party};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -107,6 +107,12 @@ pub struct GameState {
     /// Kept after its end until the next turn tells how it went on.
     #[serde(default)]
     pub fight: Option<Fight>,
+    /// Those who travel with the character. They are on record as people too.
+    #[serde(default)]
+    pub party: Vec<Companion>,
+    /// Those who might, met or not.
+    #[serde(default)]
+    pub strangers: Vec<Companion>,
     pub usage: Usage,
 }
 
@@ -114,6 +120,7 @@ pub struct GameState {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct PlayerView {
     pub character: Character,
+    pub party: Vec<CompanionView>,
     pub scene: Scene,
     pub npcs: Vec<Npc>,
     pub revealed: Vec<String>,
@@ -140,6 +147,8 @@ impl GameState {
             chapters: vec![],
             summarized: 0,
             fight: None,
+            party: vec![],
+            strangers: vec![],
             usage: Usage::default(),
         }
     }
@@ -147,12 +156,19 @@ impl GameState {
     pub fn player_view(&self) -> PlayerView {
         PlayerView {
             character: self.character.clone(),
+            party: self.party.iter().map(Companion::view).collect(),
             scene: self.scene.clone(),
             npcs: self.npcs.clone(),
             revealed: self.secrets.iter().filter(|s| s.revealed).map(|s| s.text.clone()).collect(),
             facts: self.facts.clone(),
             chapters: self.chapters.clone(),
-            map: self.map.as_ref().map(|m| m.view(|name| self.is_alive(name), |name| self.foe(name))),
+            map: self.map.as_ref().map(|m| {
+                m.view(
+                    |name| self.is_alive(name),
+                    |name| self.foe(name),
+                    |name| party::companion(self, name).is_some(),
+                )
+            }),
             fight: fight::view(self),
             progress: progress(&self.character),
             usage: self.usage,
@@ -205,6 +221,14 @@ impl GameState {
         foes.iter().find(|f| same_name(&f.name, name)).map(|f| f.kind)
     }
 
+    /// Every name somebody has.
+    pub(crate) fn all_names(&self) -> Vec<String> {
+        let on_map = self.map.iter().flat_map(|m| &m.people).map(|p| &p.name);
+        let travellers = self.party.iter().chain(&self.strangers).map(|p| &p.c.name);
+        let all = self.npcs.iter().map(|n| &n.name).chain(on_map).chain(travellers);
+        all.chain([&self.character.name]).cloned().collect()
+    }
+
     fn is_alive(&self, name: &str) -> bool {
         self.npcs.iter().find(|n| same_name(&n.name, name)).is_none_or(|n| n.alive)
     }
@@ -252,6 +276,18 @@ pub enum GameEvent {
     },
     NpcChanged {
         name: String,
+    },
+    /// Somebody comes along from now on.
+    Joined {
+        name: String,
+    },
+    Left {
+        name: String,
+    },
+    /// A companion tells something about themselves.
+    StoryTold {
+        name: String,
+        text: String,
     },
     SceneChanged {
         title: String,

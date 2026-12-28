@@ -2,7 +2,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::{Ability, Character, ItemIcon, ItemKind, RollMode, RuleError, Skill};
+use crate::{Ability, Character, Class, ItemIcon, ItemKind, Mastery, RollMode, RuleError, Skill};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -31,6 +31,22 @@ pub(crate) fn starting_gear() -> Vec<Worn> {
         .into()
 }
 
+/// What a weapon is by itself, whoever holds it.
+#[derive(Clone, Copy)]
+pub(crate) struct Weapon {
+    pub dice: (u32, u32),
+    /// The sides of the die when the other hand is free to help. Zero if it
+    /// makes no difference.
+    pub both_hands: u32,
+    pub two_handed: bool,
+    pub range: Option<(usize, usize)>,
+    pub bow: bool,
+    pub fine: bool,
+    pub light: bool,
+    pub simple: bool,
+    pub mastery: Option<Mastery>,
+}
+
 fn same(a: &str, b: &str) -> bool {
     let fold = |text: &str| text.replace(['ı', 'İ', 'I'], "i").to_lowercase();
     fold(a) == fold(b)
@@ -39,27 +55,71 @@ fn same(a: &str, b: &str) -> bool {
 impl ItemKind {
     pub fn slot(self) -> Option<Slot> {
         match self {
-            Self::ChainMail | Self::LeatherArmor | Self::ChainShirt | Self::Robe => Some(Slot::Body),
-            Self::Greatsword
-            | Self::Flail
-            | Self::Javelin
-            | Self::Shortsword
-            | Self::Dagger
-            | Self::Shortbow
-            | Self::Quarterstaff
-            | Self::Mace => Some(Slot::MainHand),
-            Self::Shield => Some(Slot::OffHand),
-            Self::DungeoneersPack | Self::BurglarsPack | Self::ScholarsPack | Self::PriestsPack => {
-                Some(Slot::Back)
+            Self::ChainMail | Self::LeatherArmor | Self::StuddedLeather | Self::ChainShirt | Self::Robe => {
+                Some(Slot::Body)
             }
-            Self::HolySymbol => Some(Slot::Neck),
-            Self::ThievesTools | Self::Spellbook => Some(Slot::Belt),
+            Self::Shield => Some(Slot::OffHand),
+            Self::DungeoneersPack
+            | Self::BurglarsPack
+            | Self::ScholarsPack
+            | Self::PriestsPack
+            | Self::ExplorersPack
+            | Self::EntertainersPack => Some(Slot::Back),
+            Self::HolySymbol | Self::Crystal | Self::Mistletoe => Some(Slot::Neck),
+            Self::ThievesTools
+            | Self::Spellbook
+            | Self::Instrument
+            | Self::HerbalismKit
+            | Self::Orb
+            | Self::OccultBook => Some(Slot::Belt),
             Self::Arrows | Self::Gold => None,
+            _ => self.weapon().map(|_| Slot::MainHand),
         }
     }
 
     fn two_handed(self) -> bool {
-        matches!(self, Self::Greatsword | Self::Shortbow)
+        self.weapon().is_some_and(|w| w.two_handed)
+    }
+
+    pub(crate) fn weapon(self) -> Option<Weapon> {
+        let (thrown, hurled) = (Some((4, 12)), Some((6, 24)));
+        let blade = |count, sides, mastery| Weapon {
+            dice: (count, sides),
+            both_hands: 0,
+            two_handed: false,
+            range: None,
+            bow: false,
+            fine: false,
+            light: false,
+            simple: false,
+            mastery: Some(mastery),
+        };
+        let bow = |sides, range, mastery| Weapon {
+            range: Some(range),
+            bow: true,
+            two_handed: true,
+            ..blade(1, sides, mastery)
+        };
+        let simple = |sides, mastery| Weapon { simple: true, ..blade(1, sides, mastery) };
+        Some(match self {
+            Self::Greatsword => Weapon { two_handed: true, ..blade(2, 6, Mastery::Graze) },
+            Self::Greataxe => Weapon { two_handed: true, ..blade(1, 12, Mastery::Cleave) },
+            Self::Longsword => Weapon { both_hands: 10, ..blade(1, 8, Mastery::Sap) },
+            Self::Flail => blade(1, 8, Mastery::Sap),
+            Self::Shortsword => Weapon { fine: true, light: true, ..blade(1, 6, Mastery::Vex) },
+            Self::Scimitar => Weapon { fine: true, light: true, ..blade(1, 6, Mastery::Nick) },
+            Self::Mace => simple(6, Mastery::Sap),
+            // Nobody who starts with one has mastered it.
+            Self::Quarterstaff => Weapon { both_hands: 8, mastery: None, ..simple(6, Mastery::Sap) },
+            Self::Spear => Weapon { both_hands: 8, range: thrown, ..simple(6, Mastery::Sap) },
+            Self::Sickle => Weapon { light: true, ..simple(4, Mastery::Nick) },
+            Self::Handaxe => Weapon { light: true, range: thrown, ..simple(6, Mastery::Vex) },
+            Self::Dagger => Weapon { fine: true, light: true, range: thrown, ..simple(4, Mastery::Nick) },
+            Self::Javelin => Weapon { range: hurled, ..simple(6, Mastery::Slow) },
+            Self::Shortbow => Weapon { simple: true, ..bow(6, (16, 64), Mastery::Vex) },
+            Self::Longbow => bow(8, (30, 120), Mastery::Slow),
+            _ => return None,
+        })
     }
 }
 
@@ -108,10 +168,18 @@ impl Character {
             16
         } else if self.wears(ItemKind::ChainShirt) {
             13 + dex.min(2)
+        } else if self.wears(ItemKind::StuddedLeather) {
+            12 + dex
         } else if self.wears(ItemKind::LeatherArmor) {
             11 + dex
         } else {
-            10 + dex
+            // Two classes learn to do without armour.
+            let bare = match self.class {
+                Class::Barbarian => self.modifier(Ability::Con),
+                Class::Monk if !self.wears(ItemKind::Shield) => self.modifier(Ability::Wis),
+                _ => 0,
+            };
+            10 + dex + bare.max(0)
         };
         let shield = if self.wears(ItemKind::Shield) { 2 } else { 0 };
         self.ac = (body + shield).clamp(0, 30) as u8;

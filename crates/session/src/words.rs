@@ -51,6 +51,22 @@ fn turkish(name: &str) -> Option<&'static str> {
         "burglars_pack" => "Soyguncu çantası",
         "scholars_pack" => "Bilgin çantası",
         "priests_pack" => "Rahip çantası",
+        "greataxe" => "Büyük balta",
+        "handaxe" => "El baltası",
+        "spear" => "Mızrak",
+        "sickle" => "Orak",
+        "longsword" => "Uzun kılıç",
+        "scimitar" => "Pala",
+        "longbow" => "Uzun yay",
+        "studded_leather" => "Çivili deri zırh",
+        "explorers_pack" => "Kaşif çantası",
+        "entertainers_pack" => "Gösterici çantası",
+        "instrument" => "Lavta",
+        "herbalism_kit" => "Şifalı ot takımı",
+        "crystal" => "Kristal",
+        "orb" => "Küre",
+        "occult_book" => "Gizem kitabı",
+        "mistletoe" => "Ökse otu",
         "grass" => "Çim",
         "dirt" => "Toprak",
         "sand" => "Kum",
@@ -179,6 +195,11 @@ pub(crate) fn species(lang: Lang, species: Species) -> String {
         Species::Elf => "Elf",
         Species::Dwarf => "Cüce",
         Species::Halfling => "Buçukluk",
+        Species::Dragonborn => "Ejderdoğan",
+        Species::Gnome => "Gnom",
+        Species::Goliath => "Golyat",
+        Species::Orc => "Ork",
+        Species::Tiefling => "Tiefling",
     };
     say!(lang, "{word}", "{species:?}")
 }
@@ -189,6 +210,14 @@ pub(crate) fn class(lang: Lang, class: Class) -> String {
         Class::Rogue => "Hırsız",
         Class::Wizard => "Büyücü",
         Class::Cleric => "Rahip",
+        Class::Barbarian => "Barbar",
+        Class::Bard => "Ozan",
+        Class::Druid => "Druid",
+        Class::Monk => "Keşiş",
+        Class::Paladin => "Paladin",
+        Class::Ranger => "Korucu",
+        Class::Sorcerer => "Sihirbaz",
+        Class::Warlock => "Efsuncu",
     };
     say!(lang, "{word}", "{class:?}")
 }
@@ -212,15 +241,27 @@ pub(crate) fn traits(lang: Lang, species: Species) -> &'static str {
         Species::Elf => "karanlıkta görür, büyüyle uyutulamaz",
         Species::Dwarf => "karanlıkta görür, zehre dayanıklıdır",
         Species::Halfling => "ufak tefek ve çeviktir, cesurdur, şanslıdır",
+        Species::Dragonborn => "pulludur ve ejder başlıdır, ateş püskürtür, ateşten az zarar görür",
+        Species::Gnome => {
+            "ufak tefektir, karanlıkta görür, büyüyle zor kandırılır, küçük yanılsamalar yapar, küçük hayvanlarla konuşur"
+        }
+        Species::Goliath => "her insandan uzundur, iki kat yük taşır, tutup durdurmak zordur",
+        Species::Orc => "dişleri uzundur, karanlıkta görür, kolay kolay yıkılmaz",
+        Species::Tiefling => {
+            "boynuzlu ve kuyrukludur, karanlıkta görür, ateşten az zarar görür, küçük mucizeler yapar"
+        }
     };
     lang.pick(word, species.traits())
 }
 
 pub(crate) fn cantrips(lang: Lang, class: Class) -> &'static [&'static str] {
     let words: &[&str] = match class {
-        Class::Fighter | Class::Rogue => &[],
-        Class::Wizard => &["Işık", "Büyücü Eli", "El Çabukluğu Büyüsü"],
+        Class::Bard => &["Dans Eden Işıklar"],
+        Class::Druid => &["Druid İşi"],
+        Class::Warlock => &["El Çabukluğu Büyüsü"],
+        Class::Wizard | Class::Sorcerer => &["Işık", "Büyücü Eli", "El Çabukluğu Büyüsü"],
         Class::Cleric => &["Işık", "Yol Gösterme", "Mucize"],
+        _ => &[],
     };
     lang.pick(words, class.cantrips())
 }

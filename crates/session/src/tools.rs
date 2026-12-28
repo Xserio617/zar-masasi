@@ -2,13 +2,15 @@ use serde::{Deserialize, de::DeserializeOwned};
 use serde_json::Value;
 use zar_ai::ToolCall;
 use zar_rules::{
-    Character, Dice, Item, ItemIcon, ItemKind, Life, Monster, RuleError, StoryItem, damage, heal, rest,
+    Character, Class, Dice, Item, ItemIcon, ItemKind, Life, Monster, RuleError, Species, StoryItem, damage,
+    heal, rest,
 };
 
 use crate::{
     Cell, Fact, FactKind, GameEvent, GameState, Ground, Lang, Map, Npc, Object, Person, Scene, Secret, Spot,
     fight,
     map::{MAX_HEIGHT, MAX_WIDTH},
+    party::{self, Companion, Story},
     records::condition,
     state::{fold, same_name},
     words::{self, say},
@@ -194,6 +196,52 @@ struct NpcInput {
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
+struct NameInput {
+    name: String,
+}
+
+/// Everything but the name belongs to somebody the program knows nothing about.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct JoinInput {
+    name: String,
+    #[serde(default)]
+    species: String,
+    #[serde(default)]
+    class: String,
+    #[serde(default)]
+    past: String,
+    #[serde(default)]
+    wish: String,
+    #[serde(default)]
+    secret: String,
+    #[serde(default)]
+    quest: String,
+}
+
+impl JoinInput {
+    /// None when something is missing.
+    fn companion(&self, manner: &str, lang: Lang) -> Option<Companion> {
+        let is = |text: &str, id: String, word: String| {
+            same_name(text.trim(), &id) || same_name(text.trim(), &word)
+        };
+        let species = Species::ALL
+            .into_iter()
+            .find(|&s| is(&self.species, format!("{s:?}"), words::species(lang, s)))?;
+        let class =
+            Class::ALL.into_iter().find(|&c| is(&self.class, format!("{c:?}"), words::class(lang, c)))?;
+        let all = [&self.past, &self.wish, &self.secret, &self.quest].map(|t| t.trim().to_owned());
+        if all.iter().any(String::is_empty) {
+            return None;
+        }
+        let [past, wish, secret, quest] = all;
+        let story = Story { parts: [past, wish, secret], quest };
+        Some(Companion::new(&self.name, species, class, manner, story))
+    }
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
 struct SceneInput {
     title: String,
     description: String,
@@ -364,6 +412,9 @@ pub(crate) fn apply(
                 return Err(lang.pick("dövüşte dinlenilmez", en).to_owned());
             }
             let healed = rest(&mut state.character, long, dice).map_err(|e| words::rule_error(lang, e))?;
+            for p in &mut state.party {
+                let _ = rest(&mut p.c, long, dice);
+            }
             let time = if long {
                 lang.pick("Uzun bir dinlenme", "A long rest")
             } else {
@@ -393,9 +444,18 @@ pub(crate) fn apply(
                 Some(old) => old.name.clone(),
                 None => name,
             };
+            let joined = state.party.iter().any(|p| same_name(&p.c.name, &name));
+            if joined && !input.alive {
+                return Err(say!(
+                    lang,
+                    "{name} karakterin yoldaşı ve ancak bir dövüşte ölebilir",
+                    "{name} is a companion of the character and can only die in a fight"
+                ));
+            }
+            let place = if joined { state.scene.title.clone() } else { input.place };
             let npc = Npc {
                 name: name.clone(),
-                place: input.place,
+                place,
                 attitude: input.attitude,
                 note: input.note,
                 alive: input.alive,
@@ -406,8 +466,34 @@ pub(crate) fn apply(
             }
             Ok((say!(lang, "Kaydedildi: {name}.", "Saved {name}."), Some(GameEvent::NpcChanged { name })))
         }
+        "join_party" => {
+            let input: JoinInput = parse(input, lang)?;
+            let npc = state.npcs.iter().find(|n| same_name(&n.name, input.name.trim()));
+            let made = input.companion(npc.map_or("", |n| &n.attitude), lang);
+            let name = party::join(state, &input.name, made, turn)?;
+            let text = say!(
+                lang,
+                "{name} artık karakterin yoldaşı ve onunla geliyor.",
+                "{name} is now a companion of the character and comes along."
+            );
+            Ok((text, Some(GameEvent::Joined { name })))
+        }
+        "leave_party" => {
+            let NameInput { name } = parse(input, lang)?;
+            let name = party::leave(state, &name)?;
+            let text =
+                say!(lang, "{name} karakterin yanından ayrılıyor.", "{name} parts from the character.");
+            Ok((text, Some(GameEvent::Left { name })))
+        }
+        "tell_story" => {
+            let NameInput { name } = parse(input, lang)?;
+            let event = party::tell(state, &name, turn)?;
+            let text = lang.pick("Bunu anlatıyor.", "They tell it.");
+            Ok((text.to_owned(), Some(event)))
+        }
         "set_scene" => {
-            let SceneInput { title, description, way, with } = parse(input, lang)?;
+            let SceneInput { title, description, way, mut with } = parse(input, lang)?;
+            with.extend(state.party.iter().map(|p| p.c.name.clone()));
             let title = filled(&title, "title", lang)?;
             let moved = !same_name(state.scene.title.trim(), &title);
             for name in &with {

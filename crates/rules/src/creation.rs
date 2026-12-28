@@ -13,6 +13,14 @@ pub enum Class {
     Rogue,
     Wizard,
     Cleric,
+    Barbarian,
+    Bard,
+    Druid,
+    Monk,
+    Paladin,
+    Ranger,
+    Sorcerer,
+    Warlock,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -21,16 +29,35 @@ pub enum Species {
     Elf,
     Dwarf,
     Halfling,
+    Dragonborn,
+    Gnome,
+    Goliath,
+    Orc,
+    Tiefling,
 }
 
 impl Class {
-    pub const ALL: [Self; 4] = [Self::Fighter, Self::Rogue, Self::Wizard, Self::Cleric];
+    pub const ALL: [Self; 12] = [
+        Self::Fighter,
+        Self::Rogue,
+        Self::Wizard,
+        Self::Cleric,
+        Self::Barbarian,
+        Self::Bard,
+        Self::Druid,
+        Self::Monk,
+        Self::Paladin,
+        Self::Ranger,
+        Self::Sorcerer,
+        Self::Warlock,
+    ];
 
     pub(crate) fn hit_die(self) -> i32 {
         match self {
-            Self::Fighter => 10,
-            Self::Rogue | Self::Cleric => 8,
-            Self::Wizard => 6,
+            Self::Barbarian => 12,
+            Self::Fighter | Self::Paladin | Self::Ranger => 10,
+            Self::Rogue | Self::Cleric | Self::Bard | Self::Druid | Self::Monk | Self::Warlock => 8,
+            Self::Wizard | Self::Sorcerer => 6,
         }
     }
 
@@ -39,26 +66,32 @@ impl Class {
         match self {
             Self::Fighter => &[4, 6, 8, 12, 14, 16, 19],
             Self::Rogue => &[4, 8, 10, 12, 16, 19],
-            Self::Wizard | Self::Cleric => &[4, 8, 12, 16, 19],
+            _ => &[4, 8, 12, 16, 19],
         }
     }
 
     /// The abilities that grow first.
     pub(crate) fn main_abilities(self) -> [Ability; 2] {
         match self {
-            Self::Fighter => [Ability::Str, Ability::Con],
+            Self::Fighter | Self::Barbarian => [Ability::Str, Ability::Con],
+            Self::Paladin => [Ability::Str, Ability::Cha],
+            Self::Monk | Self::Ranger => [Ability::Dex, Ability::Wis],
             Self::Rogue => [Ability::Dex, Ability::Con],
             Self::Wizard => [Ability::Int, Ability::Con],
-            Self::Cleric => [Ability::Wis, Ability::Con],
+            Self::Cleric | Self::Druid => [Ability::Wis, Ability::Con],
+            Self::Bard | Self::Sorcerer | Self::Warlock => [Ability::Cha, Ability::Con],
         }
     }
 
     /// Small magic that works as often as they like.
     pub fn cantrips(self) -> &'static [&'static str] {
         match self {
-            Self::Fighter | Self::Rogue => &[],
-            Self::Wizard => &["Light", "Mage Hand", "Prestidigitation"],
+            Self::Wizard | Self::Sorcerer => &["Light", "Mage Hand", "Prestidigitation"],
+            Self::Bard => &["Dancing Lights"],
+            Self::Druid => &["Druidcraft"],
+            Self::Warlock => &["Prestidigitation"],
             Self::Cleric => &["Light", "Guidance", "Thaumaturgy"],
+            _ => &[],
         }
     }
 
@@ -68,6 +101,13 @@ impl Class {
             Self::Rogue => [8, 17, 15, 13, 12, 10],
             Self::Wizard => [8, 14, 14, 17, 12, 10],
             Self::Cleric => [14, 10, 13, 8, 17, 13],
+            Self::Barbarian => [17, 14, 14, 8, 12, 10],
+            Self::Bard | Self::Warlock => [8, 14, 14, 12, 10, 17],
+            Self::Druid => [8, 14, 14, 12, 17, 10],
+            Self::Monk => [12, 17, 13, 10, 15, 8],
+            Self::Paladin => [17, 10, 14, 8, 12, 14],
+            Self::Ranger => [12, 17, 14, 8, 14, 10],
+            Self::Sorcerer => [10, 14, 14, 8, 12, 17],
         };
         Abilities { str, dex, con, int, wis, cha }
     }
@@ -79,6 +119,14 @@ impl Class {
             Self::Rogue => vec![Acrobatics, Deception, Investigation, Perception, SleightOfHand, Stealth],
             Self::Wizard => vec![Arcana, History, Insight, Investigation],
             Self::Cleric => vec![Insight, Medicine, Persuasion, Religion],
+            Self::Barbarian => vec![Athletics, Intimidation, Nature, Survival],
+            Self::Bard => vec![Deception, Performance, Persuasion, SleightOfHand, Stealth],
+            Self::Druid => vec![Insight, Nature, Perception, Religion],
+            Self::Monk => vec![Acrobatics, Insight, Religion, Stealth],
+            Self::Paladin => vec![Athletics, Intimidation, Medicine, Persuasion],
+            Self::Ranger => vec![Nature, Perception, SleightOfHand, Stealth, Survival],
+            Self::Sorcerer => vec![Arcana, Deception, History, Persuasion],
+            Self::Warlock => vec![Arcana, Deception, History, Intimidation],
         }
     }
 
@@ -111,21 +159,97 @@ impl Class {
                 &[(ChainShirt, 1), (Shield, 1), (Mace, 1), (HolySymbol, 1), (PriestsPack, 1), (Gold, 7)],
                 &[ChainShirt, Mace, PriestsPack, Shield, HolySymbol],
             ),
+            Self::Barbarian => {
+                (&[(Greataxe, 1), (Handaxe, 4), (ExplorersPack, 1), (Gold, 15)], &[Greataxe, ExplorersPack])
+            }
+            Self::Bard => (
+                &[(LeatherArmor, 1), (Dagger, 2), (Instrument, 1), (EntertainersPack, 1), (Gold, 19)],
+                &[LeatherArmor, Dagger, Instrument, EntertainersPack],
+            ),
+            Self::Druid => (
+                &[
+                    (LeatherArmor, 1),
+                    (Shield, 1),
+                    (Sickle, 1),
+                    (Quarterstaff, 1),
+                    (HerbalismKit, 1),
+                    (ExplorersPack, 1),
+                    (Gold, 9),
+                ],
+                &[LeatherArmor, Shield, Quarterstaff, HerbalismKit, ExplorersPack],
+            ),
+            Self::Monk => (
+                &[(Spear, 1), (Dagger, 5), (Instrument, 1), (ExplorersPack, 1), (Gold, 11)],
+                &[Spear, Instrument, ExplorersPack],
+            ),
+            Self::Paladin => (
+                &[
+                    (ChainMail, 1),
+                    (Shield, 1),
+                    (Longsword, 1),
+                    (Javelin, 6),
+                    (HolySymbol, 1),
+                    (PriestsPack, 1),
+                    (Gold, 9),
+                ],
+                &[ChainMail, Shield, Longsword, HolySymbol, PriestsPack],
+            ),
+            Self::Ranger => (
+                &[
+                    (StuddedLeather, 1),
+                    (Scimitar, 1),
+                    (Shortsword, 1),
+                    (Longbow, 1),
+                    (Arrows, 20),
+                    (Mistletoe, 1),
+                    (ExplorersPack, 1),
+                    (Gold, 7),
+                ],
+                &[StuddedLeather, Longbow, Mistletoe, ExplorersPack],
+            ),
+            Self::Sorcerer => (
+                &[(Spear, 1), (Dagger, 2), (Crystal, 1), (DungeoneersPack, 1), (Gold, 28)],
+                &[Spear, Crystal, DungeoneersPack],
+            ),
+            Self::Warlock => (
+                &[
+                    (LeatherArmor, 1),
+                    (Sickle, 1),
+                    (Dagger, 2),
+                    (Orb, 1),
+                    (OccultBook, 1),
+                    (ScholarsPack, 1),
+                    (Gold, 15),
+                ],
+                &[LeatherArmor, Sickle, Orb, ScholarsPack],
+            ),
         }
     }
 
     /// The skill a human of this class knows besides.
     fn spare_skill(self) -> Skill {
         match self {
-            Self::Fighter | Self::Rogue => Skill::Insight,
-            Self::Wizard => Skill::Medicine,
+            Self::Barbarian | Self::Monk => Skill::Perception,
+            Self::Wizard | Self::Druid => Skill::Medicine,
+            Self::Warlock => Skill::Investigation,
             Self::Cleric => Skill::History,
+            _ => Skill::Insight,
         }
     }
 }
 
 impl Species {
-    pub const ALL: [Self; 4] = [Self::Human, Self::Elf, Self::Dwarf, Self::Halfling];
+    pub const ALL: [Self; 9] = [
+        Self::Human,
+        Self::Elf,
+        Self::Dwarf,
+        Self::Halfling,
+        Self::Dragonborn,
+        Self::Gnome,
+        Self::Goliath,
+        Self::Orc,
+        Self::Tiefling,
+    ];
 
     /// What the DM should know about them. The rest is worked out by the program.
     pub fn traits(self) -> &'static str {
@@ -134,6 +258,13 @@ impl Species {
             Self::Elf => "sees in the dark, cannot be put to sleep by magic",
             Self::Dwarf => "sees in the dark, tough against poison",
             Self::Halfling => "small and nimble, brave, lucky",
+            Self::Dragonborn => "scales and the head of a dragon, breathes fire, fire harms them less",
+            Self::Gnome => {
+                "small, sees in the dark, hard to fool with magic, makes small illusions, speaks with small animals"
+            }
+            Self::Goliath => "taller than any human, carries twice as much, hard to hold on to",
+            Self::Orc => "tusks, sees in the dark, does not stay down",
+            Self::Tiefling => "horns and a tail, sees in the dark, fire harms them less, works small wonders",
         }
     }
 }
@@ -147,7 +278,7 @@ impl Character {
                 let keen = [Skill::Perception, Skill::Insight, Skill::Survival];
                 skills.extend(keen.into_iter().find(|s| !skills.contains(s)));
             }
-            Species::Dwarf | Species::Halfling => {}
+            _ => {}
         }
         let (items, worn) = class.gear();
         let mut c = Self {

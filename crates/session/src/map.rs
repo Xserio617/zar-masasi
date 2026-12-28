@@ -129,6 +129,8 @@ pub struct PersonView {
     pub alive: bool,
     /// What they are, when they fight the character.
     pub foe: Option<Monster>,
+    /// Whether they travel with the character.
+    pub friend: bool,
 }
 
 /// The part of the map the player may know. Unseen tiles are `None`.
@@ -375,6 +377,7 @@ impl Map {
         &self,
         alive: impl Fn(&str) -> bool,
         foe: impl Fn(&str) -> Option<Monster>,
+        friend: impl Fn(&str) -> bool,
     ) -> MapView {
         MapView {
             name: self.name.clone(),
@@ -392,6 +395,7 @@ impl Map {
                     y: p.at.y,
                     alive: alive(&p.name),
                     foe: foe(&p.name),
+                    friend: friend(&p.name),
                 })
                 .collect(),
         }

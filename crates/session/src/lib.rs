@@ -1,13 +1,16 @@
 //! Plays one turn: player text in, narration and a new state out.
 
+mod arena;
 mod chapter;
 mod decide;
 mod fight;
 mod map;
+mod party;
 mod prompt;
 mod records;
 mod specs;
 mod state;
+mod stories;
 mod text_en;
 mod text_tr;
 mod tools;
@@ -18,10 +21,11 @@ mod words;
 mod tests;
 
 pub use fight::{
-    Choice, Fate, Fight, FightAction, FightError, FightEvent, FightView, Foe, FoeView, Outcome, Target,
-    fight_act,
+    Aid, Choice, Fate, Fight, FightAction, FightError, FightEvent, FightView, Foe, FoeView, FriendView,
+    Outcome, Target, fight_act,
 };
 pub use map::{Cell, Ground, Map, MapView, Object, Person, PersonView, Spot};
+pub use party::{Companion, CompanionView};
 pub use state::{
     Chapter, EditError, Fact, FactKind, GameEvent, GameState, JournalEdit, Lang, Npc, PastTurn, PlayerView,
     Scene, Secret,

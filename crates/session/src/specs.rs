@@ -3,7 +3,7 @@
 
 use serde_json::{Value, json};
 use zar_ai::ToolSpec;
-use zar_rules::{ItemIcon, ItemKind, Monster};
+use zar_rules::{Class, ItemIcon, ItemKind, Monster, Species};
 
 use crate::{
     Ground, Lang, Object,
@@ -42,7 +42,10 @@ fn tool(name: &str, description: &str, properties: Value) -> ToolSpec {
     ToolSpec {
         name: name.to_owned(),
         description: description.to_owned(),
-        input_schema: object(properties, &["query", "check", "outcome"]),
+        input_schema: object(
+            properties,
+            &["query", "check", "outcome", "species", "class", "past", "wish", "secret", "quest"],
+        ),
     }
 }
 
@@ -75,7 +78,7 @@ fn effects(lang: Lang) -> Vec<ToolSpec> {
             "sides": {"type": "integer", "enum": [4, 6, 8, 10, 12]}
         })
     };
-    let kinds = ItemKind::ALL.map(ItemKind::name);
+    let kinds = ItemKind::ALL.map(ItemKind::name).to_vec();
     let icons: Vec<_> = ItemIcon::ALL.iter().map(|i| i.name()).collect();
     let count = json!({"type": "integer", "minimum": 1});
     vec![
@@ -101,11 +104,12 @@ fn effects(lang: Lang) -> Vec<ToolSpec> {
             "start_fight",
             lang.pick(
                 "Silahlar çekildiğinde dövüşü başlat. Program düşmanları haritaya koyar, dövüşü oyuncuyla tur tur oynar \
-                 ve sana sonucunu bildirir. Karakter tek başına dövüşür, o yüzden az ve zayıf düşman seç; ilk seviyede tek düşman yeter. `kind`, kurallar \
+                 ve sana sonucunu bildirir. Yoldaşları varsa yanında dövüşür. Az ve zayıf düşman seç; ilk seviyede tek başınaysa tek düşman yeter, her yoldaş için bir tane daha olabilir. `kind`, kurallar \
                  bakımından en yakın olanıdır; `name` oyuncunun gördüğü addır, kayıtlı biriyse kayıttaki adı.",
                 "Start a fight when weapons are drawn. The program puts the foes on the map, plays the fight with the \
-                 player round by round and tells you how it ended. The character fights alone, so choose few and weak \
-                 foes; at the first level one is enough. kind is the closest one the rules know; name is what the player reads, for somebody on record \
+                 player round by round and tells you how it ended. Companions fight at the \
+                 character's side. Choose few and weak foes; at the first level one is enough for somebody alone, and one \
+                 more for each companion. kind is the closest one the rules know; name is what the player reads, for somebody on record \
                  the name there.",
             ),
             json!({"foes": list(object(json!({
@@ -132,6 +136,33 @@ fn effects(lang: Lang) -> Vec<ToolSpec> {
             ),
             json!({"name": text(), "place": text(), "attitude": text(), "note": text(),
                    "alive": {"type": "boolean"}}),
+        ),
+        tool(
+            "join_party",
+            lang.pick(
+                "Kayıtlı bir kişi, karakterin yoldaşı olmayı kabul ettiğinde: bundan sonra onunla gezer ve yanında \
+                 dövüşür. Yoldaş olabilecek yolcular listesindeki biri için yalnızca `name` yeter, hikâyesi hazırdır. \
+                 Başka biri için bütün alanları doldur.",
+                "When somebody on record agrees to become a companion of the character: from now on they travel along \
+                 and fight at their side. For one of the travellers who might come along, name is enough; their story \
+                 is ready. For anybody else fill in every field.",
+            ),
+            join(lang),
+        ),
+        tool(
+            "leave_party",
+            lang.pick("Bir yoldaş ayrıldığında ya da gönderildiğinde.", "When a companion leaves or is sent away."),
+            json!({"name": text()}),
+        ),
+        tool(
+            "tell_story",
+            lang.pick(
+                "Bir yoldaş, kayıtta `HENÜZ ANLATMADI` diye duran şeyi karaktere anlatsın. Sakin bir anda, bir ateş \
+                 başında ya da oyuncu sorduğunda; turda en çok bir kez.",
+                "Let a companion tell the character what the record marks as NOT TOLD YET: in a quiet moment, by a fire \
+                 or when the player asks, once per turn at most.",
+            ),
+            json!({"name": text()}),
         ),
         tool(
             "set_scene",
@@ -222,6 +253,19 @@ fn effects(lang: Lang) -> Vec<ToolSpec> {
             ))}),
         ),
     ]
+}
+
+fn join(lang: Lang) -> Value {
+    let said = |tr, en| about(text(), lang.pick(tr, en));
+    json!({
+        "name": text(),
+        "species": {"type": "string", "enum": Species::ALL.map(|s| format!("{s:?}"))},
+        "class": {"type": "string", "enum": Class::ALL.map(|c| format!("{c:?}"))},
+        "past": said("Eskiden kimdi, bir iki cümle", "Who they were, one or two sentences"),
+        "wish": said("Neyin peşinde, bir iki cümle", "What they are after, one or two sentences"),
+        "secret": said("Sakladığı şey, bir iki cümle", "What they keep to themselves, one or two sentences"),
+        "quest": said("Bundan doğan görev, birkaç kelimeyle", "The quest that follows from it, in a few words")
+    })
 }
 
 fn map_effects(lang: Lang) -> [ToolSpec; 2] {

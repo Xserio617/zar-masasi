@@ -81,86 +81,62 @@ pub enum Life {
     Dead,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum ItemKind {
-    ChainMail,
-    Greatsword,
-    Flail,
-    Javelin,
-    DungeoneersPack,
-    Gold,
-    LeatherArmor,
-    ChainShirt,
-    Robe,
-    Shield,
-    Shortsword,
-    Dagger,
-    Shortbow,
-    Arrows,
-    Quarterstaff,
-    Mace,
-    ThievesTools,
-    HolySymbol,
-    Spellbook,
-    BurglarsPack,
-    ScholarsPack,
-    PriestsPack,
-}
+macro_rules! items {
+    ($($item:ident = $text:literal),+ $(,)?) => {
+        #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+        #[serde(rename_all = "snake_case")]
+        pub enum ItemKind { $($item),+ }
 
-impl ItemKind {
-    pub const ALL: [Self; 22] = [
-        Self::ChainMail,
-        Self::Greatsword,
-        Self::Flail,
-        Self::Javelin,
-        Self::DungeoneersPack,
-        Self::Gold,
-        Self::LeatherArmor,
-        Self::ChainShirt,
-        Self::Robe,
-        Self::Shield,
-        Self::Shortsword,
-        Self::Dagger,
-        Self::Shortbow,
-        Self::Arrows,
-        Self::Quarterstaff,
-        Self::Mace,
-        Self::ThievesTools,
-        Self::HolySymbol,
-        Self::Spellbook,
-        Self::BurglarsPack,
-        Self::ScholarsPack,
-        Self::PriestsPack,
-    ];
+        impl ItemKind {
+            pub const ALL: [Self; [$($text),+].len()] = [$(Self::$item),+];
 
-    pub fn name(self) -> &'static str {
-        match self {
-            Self::ChainMail => "chain_mail",
-            Self::Greatsword => "greatsword",
-            Self::Flail => "flail",
-            Self::Javelin => "javelin",
-            Self::DungeoneersPack => "dungeoneers_pack",
-            Self::Gold => "gold",
-            Self::LeatherArmor => "leather_armor",
-            Self::ChainShirt => "chain_shirt",
-            Self::Robe => "robe",
-            Self::Shield => "shield",
-            Self::Shortsword => "shortsword",
-            Self::Dagger => "dagger",
-            Self::Shortbow => "shortbow",
-            Self::Arrows => "arrows",
-            Self::Quarterstaff => "quarterstaff",
-            Self::Mace => "mace",
-            Self::ThievesTools => "thieves_tools",
-            Self::HolySymbol => "holy_symbol",
-            Self::Spellbook => "spellbook",
-            Self::BurglarsPack => "burglars_pack",
-            Self::ScholarsPack => "scholars_pack",
-            Self::PriestsPack => "priests_pack",
+            pub fn name(self) -> &'static str {
+                match self { $(Self::$item => $text),+ }
+            }
         }
-    }
+    };
 }
+
+items!(
+    ChainMail = "chain_mail",
+    Greatsword = "greatsword",
+    Flail = "flail",
+    Javelin = "javelin",
+    DungeoneersPack = "dungeoneers_pack",
+    Gold = "gold",
+    LeatherArmor = "leather_armor",
+    ChainShirt = "chain_shirt",
+    Robe = "robe",
+    Shield = "shield",
+    Shortsword = "shortsword",
+    Dagger = "dagger",
+    Shortbow = "shortbow",
+    Arrows = "arrows",
+    Quarterstaff = "quarterstaff",
+    Mace = "mace",
+    ThievesTools = "thieves_tools",
+    HolySymbol = "holy_symbol",
+    Spellbook = "spellbook",
+    BurglarsPack = "burglars_pack",
+    ScholarsPack = "scholars_pack",
+    PriestsPack = "priests_pack",
+    Greataxe = "greataxe",
+    Handaxe = "handaxe",
+    Spear = "spear",
+    Sickle = "sickle",
+    Longsword = "longsword",
+    Scimitar = "scimitar",
+    Longbow = "longbow",
+    StuddedLeather = "studded_leather",
+    ExplorersPack = "explorers_pack",
+    EntertainersPack = "entertainers_pack",
+    Instrument = "instrument",
+    HerbalismKit = "herbalism_kit",
+    Crystal = "crystal",
+    Orb = "orb",
+    OccultBook = "occult_book",
+    Mistletoe = "mistletoe",
+);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Item {

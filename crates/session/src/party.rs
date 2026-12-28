@@ -2,7 +2,9 @@
 //! makes them up, the DM lets them talk.
 
 use serde::{Deserialize, Serialize};
-use zar_rules::{About, Character, Class, Dice, Gender, Life, Names, Species, gain, heal};
+use zar_rules::{
+    About, Character, Class, Dice, Gender, Life, Monster, Names, Species, foes_allowed, gain, heal,
+};
 
 use crate::{
     Fact, FactKind, GameEvent, GameState, Lang,
@@ -12,7 +14,7 @@ use crate::{
 };
 
 /// How many can come along.
-pub(crate) const MAX_PARTY: usize = 3;
+pub(crate) const MAX_PARTY: usize = 4;
 /// Travellers the hero has not met yet.
 const WAITING: usize = 3;
 /// How many turns after they joined each part of a story can be told.
@@ -329,6 +331,20 @@ pub(crate) fn told(state: &GameState, turn: u32, for_dm: bool) -> String {
                 " NOT TOLD YET (you alone know; tell_story in a quiet moment or when asked): {next}"
             ));
         }
+    }
+    if for_dm {
+        let size = ready(state).len() + 1;
+        let (count, worth) = foes_allowed(state.character.level, size);
+        let least = worth * 3 / 5;
+        let known = [Monster::Bandit, Monster::Goblin, Monster::Scout, Monster::BanditCaptain];
+        let known = known.map(|m| format!("{} {}", m.name(), m.stats().xp)).join(", ");
+        out.push_str(&say!(
+            lang,
+            "\nDövüşte {size} kişiler. Denk bir dövüş için düşmanların değerleri toplamı {least} ile {worth} arasında, \
+             sayıları en çok {count} olsun ({known}).",
+            "\nThey fight as {size}. For an even fight the foes are worth {least} to {worth} together and are {count} at \
+             most ({known})."
+        ));
     }
     out
 }

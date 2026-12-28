@@ -28,7 +28,7 @@
   <div class="fact"><Icon name="gold" scale={1} /><span><b>{gold}</b> {t(lang, 'status.gold')}</span></div>
 </div>
 {#if view.party.length}
-  <div class="party" role="group" aria-label={t(lang, 'party.title')}>
+  <div class={['party', { many: view.party.length > 3 }]} role="group" aria-label={t(lang, 'party.title')}>
     {#each view.party as { character: p } (p.name)}
       {const hp = $derived((view.fight?.result ? undefined : view.fight?.team.find((f) => f.name === p.name)?.hp) ?? p.hp)}
       <div class="friend">
@@ -48,6 +48,11 @@
     grid-auto-flow: column;
     gap: 16px;
     padding: 0 18px 10px;
+  }
+  .many {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-auto-flow: row;
+    gap: 6px 16px;
   }
   .friend {
     display: grid;

@@ -53,6 +53,7 @@
   const over = $derived(fight.log.findLast((e) => e.type === 'over'))
   const others = $derived(OTHERS.filter((o) => fight.others.includes(o) && !(o === 'approach' && target?.away === 1)))
   const alone = $derived(fight.team.length < 2)
+  const many = $derived(fight.team.length > 3)
   /** Whom a kind of help is for: who was picked, or else who needs it most. */
   const patient = $derived((targets: string[]) =>
     targets.includes(helped)
@@ -152,7 +153,7 @@
   </header>
 
   {#if !alone}
-    <div class="foes team" role="radiogroup" aria-label={t(lang, 'fight.team')}>
+    <div class={['foes', 'team', { many }]} role="radiogroup" aria-label={t(lang, 'fight.team')}>
       {#each fight.team as f, i (f.name)}
         <button
           role="radio"
@@ -161,10 +162,10 @@
           disabled={busy || !fight.aid.some((a) => a.targets.includes(f.name))}
           onclick={() => (helped = helped === f.name ? '' : f.name)}
         >
-          <Token {lang} name={f.name} colour={i ? colourOf(f.name) : PLAYER} you={!i} friend size={42} />
-          <span class="who"><b>{f.name}</b> <small>{f.hp} / {f.max_hp}</small></span>
+          <Token {lang} name={f.name} colour={i ? colourOf(f.name) : PLAYER} you={!i} friend size={many ? 30 : 42} />
+          <span class="who"><b>{f.name}</b>{#if !many}&nbsp;<small>{f.hp} / {f.max_hp}</small>{/if}</span>
           <span class="bar"><i class={{ low: low(f) }} style:width="{(100 * f.hp) / f.max_hp}%"></i></span>
-          <span class="state">{states(f).join(', ')}</span>
+          <span class="state">{[...(many ? [`${f.hp} / ${f.max_hp}`] : []), ...states(f)].join(', ')}</span>
         </button>
       {/each}
     </div>
@@ -334,6 +335,21 @@
     grid-template-columns: none;
     grid-auto-columns: minmax(0, 1fr);
     grid-auto-flow: column;
+  }
+  .many {
+    gap: 6px;
+  }
+  .many .foe {
+    column-gap: 6px;
+    padding: 0;
+    border-width: 6px;
+  }
+  .many .who b {
+    font-size: 17px;
+  }
+  .many small,
+  .many .state {
+    font-size: 15px;
   }
   .foe {
     display: grid;

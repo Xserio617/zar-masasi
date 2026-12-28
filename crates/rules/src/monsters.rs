@@ -215,7 +215,9 @@ pub fn foes_allowed(level: u8, party: usize) -> (usize, u32) {
         _ => 750,
     };
     let party = party.max(1);
-    ((usize::from(level).clamp(1, 4) + party).min(7), worth * party as u32)
+    // Many hands win easily, so a big party meets more than its share.
+    let share = 100 + 25 * party.saturating_sub(3).min(2) as u32;
+    ((usize::from(level).clamp(1, 4) + party).min(7), worth * party as u32 * share / 100)
 }
 
 pub fn fair(level: u8, party: usize, foes: &[Monster]) -> bool {

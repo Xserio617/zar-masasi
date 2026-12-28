@@ -233,6 +233,7 @@ fn a_party_meets_more_foes() {
     assert_eq!(foes_allowed(1, 3), (4, 150));
     assert!(fair(1, 3, &[Goblin, Goblin, Goblin]) && !fair(1, 1, &[Goblin, Goblin]));
     assert!(foes_allowed(5, 4).0 <= 7);
+    assert_eq!((foes_allowed(1, 4), foes_allowed(1, 5)), ((5, 250), (6, 375)));
 }
 
 #[test]

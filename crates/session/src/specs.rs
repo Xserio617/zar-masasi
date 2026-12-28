@@ -104,12 +104,13 @@ fn effects(lang: Lang) -> Vec<ToolSpec> {
             "start_fight",
             lang.pick(
                 "Silahlar çekildiğinde dövüşü başlat. Program düşmanları haritaya koyar, dövüşü oyuncuyla tur tur oynar \
-                 ve sana sonucunu bildirir. Yoldaşları varsa yanında dövüşür. Az ve zayıf düşman seç; ilk seviyede tek başınaysa tek düşman yeter, her yoldaş için bir tane daha olabilir. `kind`, kurallar \
+                 ve sana sonucunu bildirir. Yoldaşları varsa yanında dövüşür. Az ve zayıf düşman seç; ilk seviyede \
+                 tek başınaysa tek düşman yeter, yoldaşları varsa ölçü onların bölümünde yazar. `kind`, kurallar \
                  bakımından en yakın olanıdır; `name` oyuncunun gördüğü addır, kayıtlı biriyse kayıttaki adı.",
                 "Start a fight when weapons are drawn. The program puts the foes on the map, plays the fight with the \
                  player round by round and tells you how it ended. Companions fight at the \
-                 character's side. Choose few and weak foes; at the first level one is enough for somebody alone, and one \
-                 more for each companion. kind is the closest one the rules know; name is what the player reads, for somebody on record \
+                 character's side. Choose few and weak foes; at the first level one is enough for somebody alone; with \
+                 companions, their section gives the measure. kind is the closest one the rules know; name is what the player reads, for somebody on record \
                  the name there.",
             ),
             json!({"foes": list(object(json!({

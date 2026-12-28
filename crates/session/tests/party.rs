@@ -135,15 +135,17 @@ async fn anybody_met_can_join_when_their_story_is_given() {
 }
 
 #[tokio::test]
-async fn there_is_room_for_three() {
-    let s = party(3).await;
+async fn there_is_room_for_four() {
+    let s = party(4).await;
     let next = s.strangers[0].c.name.clone();
     let (_, seen) = turn(&s, 1, "Gel", vec![meet(&next), named("join_party", &next)]).await;
     let Some(Item::ToolResults(r)) = seen[1].items.last() else { panic!() };
     assert!(r[1].is_error, "{r:?}");
     let first = s.party[0].c.name.clone();
+    // A party of five needs more foes than a lonely hero, and the DM is told.
+    assert!(asked(&seen[0]).contains("5 kişiler") && asked(&seen[0]).contains("225 ile 375"));
     let s = turn(&s, 1, "Git", vec![named("leave_party", &first)]).await.0.unwrap().state;
-    assert_eq!(s.party.len(), 2);
+    assert_eq!(s.party.len(), 3);
     assert!(s.strangers.iter().any(|p| p.c.name == first), "they can come back");
 }
 

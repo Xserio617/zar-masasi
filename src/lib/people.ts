@@ -6,5 +6,7 @@ export function colourOf(name: string) {
   return COLOURS[sum % COLOURS.length]
 }
 export const PLAYER = '#2f8394'
+/** Whoever fights the player. */
+export const FOE = '#a12f35'
 export const DEAD = '#55585c'
 export const letterOf = (name: string, lang: string) => [...name.trim()][0]?.toLocaleUpperCase(lang) ?? ''

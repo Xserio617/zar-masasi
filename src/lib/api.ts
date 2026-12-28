@@ -81,7 +81,7 @@ export interface MapView {
   /** Row by row; null where the player has not looked yet. */
   cells: (Cell | null)[]
   player: Spot
-  people: (Spot & { name: string; alive: boolean })[]
+  people: (Spot & { name: string; alive: boolean; foe?: string | null })[]
 }
 /** Something the DM must not forget. Closed ones are over. */
 export interface Fact {
@@ -108,9 +108,79 @@ export interface PlayerView {
   facts: Fact[]
   chapters: Chapter[]
   map: MapView | null
+  /** Missing in tests and before the first fight. */
+  fight?: FightView | null
   /** The way to the next level. Nothing is needed at the highest one. */
   progress: { have: number; need: number; part: number }
   usage: Usage
+}
+export type Outcome = 'won' | 'fell' | 'escaped'
+export interface Strike {
+  rolls: number[]
+  kept: number
+  modifier: number
+  sum: number
+  against: number
+  /** The target rolled to get out of the way. */
+  dodge: boolean
+  hit: boolean
+  crit: boolean
+  damage: number[]
+  total: number
+}
+export type FightEvent =
+  | { type: 'initiative'; order: [name: string, initiative: number][] }
+  | { type: 'round'; round: number }
+  | { type: 'moved'; name: string; path: Spot[] }
+  | { type: 'attack'; name: string; target: string; with: string; strike: Strike; reaction: boolean; left: number }
+  | { type: 'graze'; name: string; target: string; total: number; left: number }
+  | { type: 'healed'; name: string; with: string; rolls: number[]; total: number }
+  | { type: 'did'; name: string; what: 'dash' | 'dodge' | 'retreat' | 'stand' | 'surge' }
+  | { type: 'escape'; roll: number; modifier: number; total: number; dc: number; success: boolean }
+  | { type: 'prone' | 'down' | 'fled'; name: string }
+  | { type: 'over'; result: Outcome; xp: number }
+  | { type: 'level_up'; level: number; max_hp: number }
+export type FightAction =
+  | { type: 'attack'; with: string; target: string }
+  | { type: 'approach'; target: string }
+  | { type: 'begin' | 'dash' | 'dodge' | 'retreat' | 'second_wind' | 'surge' | 'cure' | 'flee' | 'end' }
+export interface Choice {
+  with: string
+  /** Pairs of how many and how many sides. */
+  dice: [number, number][]
+  plus: number
+  slot: boolean
+  off_hand: boolean
+  /** The hero walks up to the target first where `walks` is set. */
+  targets: { name: string; chance: number; walks: boolean }[]
+}
+export interface Foe {
+  name: string
+  kind: string
+  /** Percent. */
+  health: number
+  fate: 'standing' | 'down' | 'fled'
+  fell: Spot | null
+  shaken: boolean
+  open: boolean
+  away: number | null
+}
+export interface FightView {
+  /** 0 until the initiative is rolled. */
+  round: number
+  result: Outcome | null
+  order: [name: string, initiative: number][]
+  foes: Foe[]
+  moves: number
+  action: boolean
+  bonus: boolean
+  prone: boolean
+  dodging: boolean
+  attacks: Choice[]
+  others: string[]
+  slots: number
+  reach: Spot[]
+  log: FightEvent[]
 }
 export type CheckEvent = {
   type: 'check'
@@ -130,6 +200,8 @@ export type GameEvent =
   | { type: 'item_gained' | 'item_lost'; item: string; count: number }
   | { type: 'secret_revealed'; text: string }
   | { type: 'settled'; kind: string; text: string }
+  | { type: 'fight_begins'; foes: string[] }
+  | { type: 'rested'; long: boolean; healed: number }
   | { type: 'experience'; amount: number }
   | { type: 'level_up'; level: number; max_hp: number }
 export interface SavedTurn {
@@ -193,6 +265,8 @@ export const newCharacter = (species: Species, name: Class) =>
 export const openAdventure = (id: number) => call<OpenAdventure>('open_adventure', { id })
 export const editJournal = (id: number, edit: JournalEdit) => call<PlayerView>('edit_journal', { id, edit })
 export const wear = (id: number, item: string, on: boolean) => call<PlayerView>('wear', { id, item, on })
+export const fight = (id: number, action: FightAction) =>
+  call<{ view: PlayerView; events: FightEvent[] }>('fight', { id, action })
 export const randomName = (gender: Gender) => call<string>('random_name', { gender })
 export function takeTurn(id: number, text: string, onmessage: (m: LiveMessage) => void) {
   const channel = new Channel<LiveMessage>()

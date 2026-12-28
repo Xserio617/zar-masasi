@@ -1,0 +1,439 @@
+<script lang="ts">
+  import { onDestroy, tick, untrack } from 'svelte'
+  import Icon from './Icon.svelte'
+  import Token from './Token.svelte'
+  import { type Choice, type FightAction, type FightEvent, type FightView, type Lang, type PlayerView, codeOf, fight as send } from './api'
+  import { THROW, after, lasts, line, nameOf } from './battle'
+  import { BRASS, WINE, held, paintDie, tumble } from './d20'
+  import { type Key, label, t } from './i18n'
+  import { still } from './motion'
+  import { FOE, PLAYER } from './people'
+
+  interface Props {
+    lang: Lang
+    id: number
+    view: PlayerView
+    fight: FightView
+    /** Shows a new state of the table. */
+    onview: (view: PlayerView) => void
+    /** Who walks where while the events are told. */
+    onmoves: (moves: Extract<FightEvent, { type: 'moved' }>[]) => void
+    onclose: () => void
+  }
+  let { lang, id, view, fight, onview, onmoves, onclose }: Props = $props()
+
+  const OTHERS = ['second_wind', 'cure', 'surge', 'dodge', 'dash', 'approach', 'retreat', 'flee', 'end']
+
+  /** Choices of this session, on top of the saved log. */
+  let told = $state.raw<FightEvent[]>([])
+  let now = $state.raw<FightEvent>()
+  let busy = $state(false)
+  let error = $state('')
+  let chosen = $state('')
+  let canvas = $state<HTMLCanvasElement>()
+  let list = $state<HTMLElement>()
+  let shown = $state(performance.now())
+  let gone = false
+  onDestroy(() => (gone = true))
+  $effect(() => {
+    if (list) list.scrollTop = list.scrollHeight
+  })
+
+  const hero = $derived(view.character.name)
+  const standing = $derived(fight.foes.filter((f) => f.fate === 'standing'))
+  /** The foe the next blow is meant for. */
+  const target = $derived(
+    standing.find((f) => f.name === chosen) ?? standing.toSorted((a, b) => (a.away ?? 99) - (b.away ?? 99))[0],
+  )
+  const log = $derived(busy ? told : fight.log)
+  const over = $derived(fight.log.findLast((e) => e.type === 'over'))
+  const others = $derived(OTHERS.filter((o) => fight.others.includes(o) && !(o === 'approach' && target?.away === 1)))
+  const at = $derived((a: Choice) => a.targets.find((s) => s.name === target?.name))
+  const wait = (ms: number) => new Promise((r) => setTimeout(r, still ? 0 : ms))
+
+  async function act(action: FightAction) {
+    if (busy) return
+    busy = true
+    error = ''
+    told = fight.log
+    const moves: Extract<FightEvent, { type: 'moved' }>[] = []
+    try {
+      const done = await send(id, action)
+      let table = view
+      for (const e of done.events) {
+        if (gone) return
+        now = e
+        shown = performance.now()
+        if (e.type === 'moved') onmoves([...moves, e])
+        if (e.type === 'moved') moves.push(e)
+        // The result is known once the die has stopped.
+        if (e.type === 'attack' || e.type === 'escape') await wait(THROW)
+        told = [...told, e]
+        table = after(table, e)
+        onview(table)
+        await tick()
+        if (list) list.scrollTop = list.scrollHeight
+        await wait(lasts(e) - (e.type === 'attack' || e.type === 'escape' ? THROW : 0))
+      }
+      if (gone) return
+      onmoves([])
+      onview(done.view)
+    } catch (e) {
+      error = codeOf(e)
+    }
+    now = undefined
+    busy = false
+    await tick()
+    if (list) list.scrollTop = list.scrollHeight
+  }
+
+  // The die on the table: whoever acts rolls it, and it rests in between.
+  const cast = $derived.by(() => {
+    if (now?.type === 'attack' && now.strike.rolls.length)
+      return { number: now.strike.kept, good: now.strike.hit !== now.strike.dodge, mine: (now.name === hero) !== now.strike.dodge }
+    if (now?.type === 'escape') return { number: now.roll, good: now.success, mine: true }
+  })
+  $effect(() => {
+    const c = canvas?.getContext('2d')
+    if (!c) return
+    const [die, since] = [cast, shown]
+    let frame = requestAnimationFrame(function next(time) {
+      const part = !die ? 1 : still ? 1 : Math.min(1, (time - since) / THROW)
+      c.clearRect(0, 0, 260, 240)
+      const lift = die ? Math.abs(Math.cos(part * Math.PI * 2.5)) * (1 - part) * 50 : 0
+      c.fillStyle = `rgb(0 0 0 / ${0.4 - lift / 200})`
+      c.beginPath()
+      c.ellipse(130, 212, 74, 14, 0, 0, 7)
+      c.fill()
+      c.globalAlpha = die ? 1 : 0.55
+      paintDie(c, die ? tumble(die.number, part) : held(still ? 0 : time / 1000), 130, 122 - lift, 92, part < 1 || !die || die.good ? BRASS : WINE)
+      c.globalAlpha = 1
+      if (!still && (part < 1 || !die)) frame = requestAnimationFrame(next)
+    })
+    return () => cancelAnimationFrame(frame)
+  })
+  // The first roll is asked for with the button that opens this.
+  if (!untrack(() => fight.round)) act({ type: 'begin' })
+  const last = $derived(now ? (told.at(-1) === now ? now : undefined) : busy ? undefined : fight.log.findLast((e) => line(lang, e)))
+  const headline = $derived(last && line(lang, last))
+  const dice = (a: Choice) =>
+    a.dice.map(([n, sides]) => `${n}d${sides}`).join(' + ') + (a.plus ? ` ${a.plus < 0 ? '−' : '+'} ${Math.abs(a.plus)}` : '')
+</script>
+
+<section class="fight" aria-label={t(lang, 'fight.round', { round: Math.max(1, fight.round) })}>
+  <header>
+    <h2>{t(lang, 'fight.round', { round: Math.max(1, fight.round) })}</h2>
+    <ol aria-label={t(lang, 'fight.order')}>
+      {#each fight.order as [name, initiative]}
+        {const foe = $derived(fight.foes.find((f) => f.name === name))}
+        <li class={{ out: foe && foe.fate !== 'standing', acts: now && 'name' in now && now.name === name }} title={name}>
+          <Token {lang} {name} colour={foe ? FOE : PLAYER} you={!foe} size={34} /><span>{initiative}</span>
+        </li>
+      {/each}
+    </ol>
+  </header>
+
+  <div class="foes" role="radiogroup" aria-label={t(lang, 'fight.foes')}>
+    {#each fight.foes as f (f.name)}
+      {const up = $derived(f.fate === 'standing')}
+      <button
+        role="radio"
+        class={['foe', { out: !up }]}
+        aria-checked={up && f === target}
+        disabled={!up || busy}
+        onclick={() => (chosen = f.name)}
+      >
+        <Token {lang} name={f.name} colour={FOE} size={42} />
+        <span class="who">
+          <b>{f.name}</b>
+          {#if f.name.toLocaleLowerCase(lang) !== label(lang, 'monster', f.kind)}<small>{label(lang, 'monster', f.kind)}</small>{/if}
+        </span>
+        <span class="bar" role="meter" aria-label={f.name} aria-valuenow={f.health}><i style:width="{f.health}%"></i></span>
+        <span class="state">
+          {#if up}
+            {[
+              f.away === 1 ? t(lang, 'fight.beside') : t(lang, 'fight.away', { away: f.away ?? '?' }),
+              ...(f.open ? [t(lang, 'fight.open')] : []),
+              ...(f.shaken ? [t(lang, 'fight.shaken')] : []),
+            ].join(', ')}
+          {:else}{t(lang, `fight.${f.fate as 'down' | 'fled'}`)}{/if}
+        </span>
+      </button>
+    {/each}
+  </div>
+
+  <div class="stage">
+    <canvas bind:this={canvas} width="260" height="240" aria-hidden="true"></canvas>
+    <div aria-live="polite">
+      {#if headline}
+        <strong class={{ bad: last?.type === 'attack' && last.target === hero && last.strike.hit }}>{headline.text}</strong>
+        {#if headline.numbers}<span>{headline.numbers}</span>{/if}
+      {/if}
+    </div>
+  </div>
+
+  <div class="log" role="log" aria-label={t(lang, 'fight.log')} bind:this={list}>
+    {#each log as e}
+      {#if e.type === 'round'}<h3>{t(lang, 'log.round', { round: e.round })}</h3>
+      {:else}
+        {const l = $derived(line(lang, e))}
+        {#if l}
+          <p class={{ mine: 'name' in e && e.name === hero, strong: e.type === 'down' || (e.type === 'attack' && e.strike.crit) }}>
+            {l.text}{#if l.numbers}<small>{l.numbers}</small>{/if}
+          </p>
+        {/if}
+      {/if}
+    {/each}
+  </div>
+
+  {#if error}<p class="error" role="alert">{label(lang, 'error', error)}</p>{/if}
+
+  {#if fight.result && over && !busy}
+    <div class="over">
+      <div>
+        <h2>{t(lang, `fight.${fight.result}`)}</h2>
+        <p>{t(lang, `fight.${fight.result}Note`, { xp: over.xp })}</p>
+      </div>
+      <button class="btn" onclick={onclose}>{t(lang, 'fight.back')}</button>
+    </div>
+  {:else if !fight.round && !busy}
+    <button class="btn first" onclick={() => act({ type: 'begin' })}>{t(lang, 'fight.begin')}</button>
+  {:else if busy}
+    <p class="waiting">{t(lang, 'fight.waiting')}</p>
+  {:else}
+    <div class="moves" role="group" aria-label={t(lang, 'fight.actions')}>
+      <p class="left">
+        {t(lang, 'fight.left')}:
+        {[
+          ...(fight.action ? [t(lang, 'fight.action')] : []),
+          ...(fight.bonus ? [t(lang, 'fight.bonus')] : []),
+          t(lang, 'fight.moves', { moves: fight.moves }),
+          ...(fight.slots ? [t(lang, 'fight.slots', { slots: fight.slots })] : []),
+          ...(fight.prone ? [t(lang, 'fight.prone')] : []),
+        ].join(', ')}
+      </p>
+      <div class="attacks">
+        {#each fight.attacks as a (a.with)}
+          {const aim = $derived(at(a))}
+          {#if aim}
+            <button class="attack" onclick={() => act({ type: 'attack', with: a.with, target: aim.name })}>
+              <Icon name={a.with} />
+              <span>
+                <b>{nameOf(lang, a.with)}</b>
+                <span>{aim.chance === 100 ? t(lang, 'fight.sure') : t(lang, 'fight.chance', { chance: aim.chance })}, {dice(a)}</span>
+                <small>{[...(aim.walks ? [t(lang, 'fight.walks')] : []), ...(a.off_hand ? [t(lang, 'fight.offHand')] : []), ...(a.slot ? [t(lang, 'fight.slots', { slots: 1 })] : [])].join(', ')}</small>
+              </span>
+            </button>
+          {/if}
+        {:else}{#if fight.action}<p class="left">{t(lang, 'fight.none')}</p>{/if}
+        {/each}
+      </div>
+      <div class="others">
+        {#each others as o}
+          <button
+            class={['btn', { quiet: o !== 'end' }]}
+            title={label(lang, 'actNote', o)}
+            onclick={() => act(o === 'approach' ? { type: o, target: target.name } : ({ type: o } as FightAction))}
+            >{t(lang, `act.${o}` as Key)}</button
+          >
+        {/each}
+      </div>
+    </div>
+  {/if}
+</section>
+
+<style>
+  .fight {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    gap: 12px;
+    min-height: 0;
+    padding: 16px max(28px, (100% - 860px) / 2);
+  }
+  header {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px 20px;
+  }
+  h2 {
+    font-size: 30px;
+    font-weight: 800;
+  }
+  ol {
+    display: flex;
+    gap: 10px;
+    padding: 0;
+    list-style: none;
+  }
+  li {
+    display: grid;
+    justify-items: center;
+    font: 700 16px/1.2 var(--serif);
+    font-variant-numeric: lining-nums;
+    transition: transform 0.2s;
+  }
+  .acts {
+    transform: translateY(4px) scale(1.15);
+  }
+  .out {
+    opacity: 0.45;
+  }
+  .foes {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(230px, 1fr));
+    gap: 10px;
+  }
+  .foe {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    gap: 3px 12px;
+    align-items: center;
+    padding: 2px 4px;
+    border: 10px solid;
+    border-image: url('../assets/ui/slot.png') 5 fill / 10px;
+    image-rendering: pixelated;
+    text-align: left;
+  }
+  .foe[aria-checked='true'] {
+    border-image-source: url('../assets/ui/slot-on.png');
+  }
+  .foe:disabled {
+    cursor: default;
+  }
+  .foe > :global(:first-child) {
+    grid-row: span 3;
+  }
+  .who {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    line-height: 1.15;
+  }
+  .who b {
+    font: 700 20px/1.15 var(--serif);
+  }
+  small {
+    color: var(--soft);
+    font-size: 16px;
+  }
+  .bar {
+    height: 12px;
+    border: 2px solid var(--ink);
+    background: #3a1a1e;
+  }
+  .bar i {
+    display: block;
+    height: 100%;
+    background: linear-gradient(#e0705a 0 2px, #bd4c45 2px 6px, #95323a 6px);
+    transition: width 0.4s;
+  }
+  .state {
+    color: var(--soft);
+    font-size: 16px;
+    line-height: 1.2;
+  }
+  .stage {
+    display: grid;
+    grid-template-columns: 130px minmax(0, 1fr);
+    gap: 16px;
+    align-items: center;
+    min-height: 120px;
+  }
+  canvas {
+    width: 130px;
+  }
+  .stage strong {
+    display: block;
+    font: 800 27px/1.2 var(--serif);
+    font-variant-numeric: lining-nums;
+    text-wrap: balance;
+  }
+  .stage .bad {
+    color: #f0a08c;
+  }
+  .stage span {
+    color: var(--soft);
+    font-size: 19px;
+  }
+  .log {
+    flex: 1;
+    min-height: 60px;
+    overflow: auto;
+    padding: 4px 2px;
+    border-top: 1px solid var(--line);
+    font-size: 17px;
+    overflow-wrap: anywhere;
+  }
+  .log h3 {
+    margin: 10px 0 2px;
+    color: var(--soft);
+    font-size: 17px;
+  }
+  .log p {
+    padding: 2px 0;
+  }
+  .log small {
+    margin-left: 10px;
+  }
+  .mine {
+    color: #f3dfae;
+  }
+  .strong {
+    font-weight: 700;
+  }
+  .moves {
+    display: grid;
+    gap: 10px;
+  }
+  .first {
+    justify-self: start;
+    align-self: start;
+  }
+  .left,
+  .waiting {
+    color: var(--soft);
+  }
+  .attacks {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(250px, 1fr));
+    gap: 8px;
+  }
+  .attack {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 0 6px 0 0;
+    border: 8px solid;
+    border-image: url('../assets/ui/felt.png') 4 fill / 8px;
+    image-rendering: pixelated;
+    text-align: left;
+    line-height: 1.2;
+  }
+  .attack:hover {
+    filter: brightness(1.2);
+  }
+  .attack:active {
+    transform: translateY(2px);
+  }
+  .attack > span {
+    display: grid;
+  }
+  .attack b {
+    font: 700 20px/1.2 var(--serif);
+  }
+  .others {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+  .over {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px 20px;
+  }
+</style>

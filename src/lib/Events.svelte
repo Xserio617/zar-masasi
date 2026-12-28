@@ -74,6 +74,10 @@
     </div>
   {:else if e.type === 'settled'}
     <p class="note"><Icon name="ui:laurel" scale={1} /><span><b>{t(lang, 'table.settled')}</b> {e.text}</span></p>
+  {:else if e.type === 'fight_begins'}
+    <p class="note hurt"><Icon name="thing_blade" scale={1} /><span><b>{t(lang, 'table.fought')}</b> {e.foes.join(', ')}</span></p>
+  {:else if e.type === 'rested'}
+    <p class="note"><Icon name="ui:heart" scale={1} /><span>{t(lang, 'table.rested', { healed: e.healed })}</span></p>
   {:else if e.type === 'experience'}
     <p class="xp">{t(lang, 'table.xp', { amount: e.amount })}</p>
   {:else if e.type === 'level_up'}

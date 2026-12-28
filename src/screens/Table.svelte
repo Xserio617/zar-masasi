@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onDestroy, tick } from 'svelte'
   import Arrival from '../lib/Arrival.svelte'
+  import Fight from '../lib/Fight.svelte'
   import Events from '../lib/Events.svelte'
   import RollDialog from '../lib/RollDialog.svelte'
   import Feat, { type Deed, deedOf } from '../lib/Feat.svelte'
@@ -11,6 +12,7 @@
   import Status from '../lib/Status.svelte'
   import Sheet from '../lib/Sheet.svelte'
   import {
+    type FightEvent,
     type GameEvent,
     type JournalEdit,
     type Lang,
@@ -53,6 +55,18 @@
   let log = $state<HTMLElement>()
   let box = $state<HTMLTextAreaElement>()
 
+  /** Who walks where in a fight. */
+  let steps = $state.raw<Extract<FightEvent, { type: 'moved' }>[]>([])
+  /** The player has seen how the fight ended. */
+  let settled = $state(true)
+  /** The player has gone into the fight. */
+  let drawn = $state(false)
+  const fight = $derived(view?.fight)
+  const fighting = $derived(!!fight && !live && (!!fight.round || drawn) && !(fight.result && settled))
+  /** Drawn swords: the story has told how it came to this, and the dice decide who acts first. */
+  const ready = $derived(fight && !fight.round && !live)
+  const map = $derived(view?.map)
+
   const life = $derived(view?.character.life)
   const over = $derived(life === 'dead' && !live)
   const names = $derived([...(view?.npcs ?? []), ...(view?.map?.people ?? [])].map((p) => p.name))
@@ -83,6 +97,7 @@
       if (gone) return
       view = a.view
       turns = a.turns
+      settled = !!a.view.fight?.result
       live = a.running ? { player: a.pendingText ?? '', narration: '', events: [] } : undefined
       text = a.running ? '' : (a.pendingText ?? '')
       if (a.running) timer = setTimeout(load, 1000)
@@ -241,6 +256,24 @@
     <main>
       {#if deed}<Feat {lang} {deed} ondone={() => (deed = undefined)} />{/if}
       {#if !over}<nav><button onclick={onhome}>{t(lang, 'table.home')}</button></nav>{/if}
+      {#if fighting && fight}
+        <Fight
+          {lang}
+          {id}
+          {view}
+          {fight}
+          onview={(v) => {
+            if (v.fight?.result) settled = false
+            view = v
+          }}
+          onmoves={(m) => (steps = m)}
+          onclose={() => {
+            settled = true
+            drawn = false
+            follow(true)
+          }}
+        />
+      {:else}
       <div class="story" role="log" aria-busy={!!live} bind:this={log}>
         {#each turns as turn (turn.no)}{@render passage(turn)}{/each}
         {#if live}
@@ -268,7 +301,16 @@
             <p>{t(lang, 'table.dead', { name: view.character.name })}</p>
             <button class="btn" onclick={onhome}>{t(lang, 'table.home')}</button>
           </div>
+        {:else if ready && fight}
+          <div class="end">
+            <div>
+              <h2>{t(lang, 'fight.begins')}</h2>
+              <p>{t(lang, 'fight.beginsNote', { foes: fight.foes.map((f) => f.name).join(', ') })}</p>
+            </div>
+            <button class="btn" onclick={() => (drawn = true)}>{t(lang, 'fight.begin')}</button>
+          </div>
         {:else}
+          {#if fight?.result && !live}<p>{t(lang, 'fight.over')}</p>{/if}
           {#if life !== 'awake' && !live}<p>{t(lang, 'table.down')}</p>{/if}
           <div class="box">
             <textarea
@@ -291,18 +333,19 @@
           </div>
         {/if}
       </div>
+      {/if}
     </main>
     <aside>
       <div class="place">
-      {#if view.map}
-        <MapBoard {lang} map={view.map} player={view.character.name} {moves} />
+      {#if map}
+        <MapBoard {lang} {map} player={view.character.name} moves={fighting ? steps : moves} {fight} />
       {:else}
         <p class="nomap">{t(lang, 'map.none')}</p>
       {/if}
       {#if arrival}<Arrival {lang} {...arrival} />{/if}
       </div>
       <Status {lang} {view} />
-      <Sheet {lang} {view} events={(live ?? turns.at(-1))?.events ?? []} busy={!!live} onedit={edit} onwear={dress} />
+      <Sheet {lang} {view} events={(live ?? turns.at(-1))?.events ?? []} busy={!!live || !!(fight && !fight.result)} onedit={edit} onwear={dress} />
     </aside>
   </div>
 {/if}

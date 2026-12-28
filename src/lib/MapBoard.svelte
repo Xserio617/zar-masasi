@@ -1,10 +1,10 @@
 <script lang="ts">
-  import type { GameEvent, Lang, MapView, Spot } from './api'
+  import type { FightView, Lang, MapView, Spot } from './api'
   import { arrange } from './blocks'
   import { label, t } from './i18n'
   import { PACE, along, still } from './motion'
   import { S, paintMap } from './paint'
-  import { DEAD, PLAYER, colourOf, letterOf } from './people'
+  import { DEAD, FOE, PLAYER, colourOf, letterOf } from './people'
   import { loaded } from './tiles'
 
   interface Props {
@@ -12,9 +12,11 @@
     map: MapView
     player: string
     /** Who walked where in the turn being told, on this map. */
-    moves?: Extract<GameEvent, { type: 'moved' }>[]
+    moves?: { name: string; path: Spot[] }[]
+    /** The fight going on here. */
+    fight?: FightView | null
   }
-  let { lang, map, player, moves = [] }: Props = $props()
+  let { lang, map, player, moves = [], fight }: Props = $props()
 
   let canvas = $state<HTMLCanvasElement>()
   let sheet = $state.raw<HTMLImageElement>()
@@ -127,7 +129,20 @@
     map.cells.forEach((cell, i) => {
       if (cell) c.strokeRect((i % map.width) * S, Math.floor(i / map.width) * S, S, S)
     })
-    for (const p of people) token(c, p, p.name, p.alive ? colourOf(p.name) : DEAD, ['#b98147', '#5a3420'])
+    if (fight && !fight.result && !moves.length) {
+      c.fillStyle = '#ffe9a838'
+      for (const { x, y } of fight.reach) c.fillRect(x * S + 3, y * S + 3, S - 6, S - 6)
+    }
+    const fates = new Map(fight?.foes.map((f) => [f.name, f.fate]))
+    c.globalAlpha = 0.75
+    for (const f of fight?.foes ?? []) if (f.fell && seen(f.fell)) token(c, f.fell, f.name, DEAD, ['#6d6157', '#38302c'])
+    c.globalAlpha = 1
+    for (const p of people) {
+      const fate = fates.get(p.name)
+      if (fate === 'fled') continue
+      if (fate === 'standing') token(c, p, p.name, FOE, ['#e0705a', '#7a2430'])
+      else token(c, p, p.name, p.alive && !fate ? colourOf(p.name) : DEAD, ['#b98147', '#5a3420'])
+    }
     token(c, me, player, PLAYER, ['#ffe08a', '#a8752c'])
   })
 </script>

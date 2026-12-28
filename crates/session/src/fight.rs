@@ -101,12 +101,15 @@ pub enum FightEvent {
         with: String,
         strike: Strike,
         reaction: bool,
+        /// Percent of the hit points the target has left.
+        left: u32,
     },
     /// A miss that hurts all the same.
     Graze {
         name: String,
         target: String,
         total: i32,
+        left: u32,
     },
     Prone {
         name: String,
@@ -239,6 +242,10 @@ pub struct FightView {
 
 fn away(a: Spot, b: Spot) -> usize {
     a.x.abs_diff(b.x).max(a.y.abs_diff(b.y))
+}
+
+fn percent(hp: i32, of: i32) -> u32 {
+    (hp.max(0) as u32 * 100).div_ceil(of.max(1) as u32)
 }
 
 fn light(name: &str) -> bool {
@@ -714,7 +721,9 @@ impl Arena<'_> {
         };
         let (name, target) = (self.c.name.clone(), self.fight.foes[foe].name.clone());
         let (hit, total) = (strike.hit, strike.total);
+        let hp = self.fight.foes[foe].hp;
         self.events.push(FightEvent::Attack {
+            left: percent(hp - total, stats.hp),
             name: name.clone(),
             target: target.clone(),
             with: a.name.to_owned(),
@@ -730,7 +739,12 @@ impl Arena<'_> {
             }
             self.hurt(foe, total);
         } else if a.mastery == Some(Mastery::Graze) && a.plus > 0 {
-            self.events.push(FightEvent::Graze { name, target, total: a.plus });
+            self.events.push(FightEvent::Graze {
+                left: percent(hp - a.plus, stats.hp),
+                name,
+                target,
+                total: a.plus,
+            });
             self.hurt(foe, a.plus);
         }
     }
@@ -950,7 +964,8 @@ impl Arena<'_> {
         let (hit, total) = (strike.hit, strike.total);
         let (name, target) = (self.fight.foes[foe].name.clone(), self.c.name.clone());
         let with = a.name.to_owned();
-        self.events.push(FightEvent::Attack { name, target: target.clone(), with, strike, reaction });
+        let left = percent(self.c.hp - total, self.c.max_hp);
+        self.events.push(FightEvent::Attack { name, target: target.clone(), with, strike, reaction, left });
         if !hit {
             return;
         }
@@ -1000,7 +1015,7 @@ pub(crate) fn view(state: &GameState) -> Option<FightView> {
         FoeView {
             name: f.name.clone(),
             kind: f.kind,
-            health: (f.hp.max(0) as u32 * 100).div_ceil(f.kind.stats().hp as u32),
+            health: percent(f.hp, f.kind.stats().hp),
             fate: f.fate,
             fell: f.fell,
             shaken: f.shaken,

@@ -263,6 +263,9 @@ mod tests {
             check(format!("class.{c:?}"), &class(Lang::Tr, c));
             check(format!("magic.{c:?}"), &cantrips(Lang::Tr, c).join(", "));
         }
+        for &m in Monster::ALL {
+            check(format!("monster.{}", m.name()), monster(Lang::Tr, m));
+        }
         for s in [
             "acrobatics",
             "animal_handling",

@@ -67,6 +67,7 @@ export const view = (change: Partial<PlayerView> = {}): PlayerView => ({
   },
   scene: { title: 'Fener Yokuşu', description: 'Rüzgârlı' },
   npcs: [{ name: 'Garric', place: 'Liman', attitude: 'Borçlu', note: 'Topallıyor', alive: false }],
+  party: [],
   revealed: ['Sandık sahte'],
   facts: [
     { id: 1, turn: 5, kind: 'promise', text: "Garric'e söz verdin", open: true },

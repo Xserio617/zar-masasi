@@ -27,6 +27,8 @@
   let saving = $state(false)
 
   const c = $derived(view.character)
+  /** Everybody met who does not travel along. */
+  const others = $derived(view.npcs.filter((n) => !view.party.some((p) => p.character.name === n.name)))
   const who = $derived([
     ...(c.about.gender === 'open' ? [] : [label(lang, 'gender', c.about.gender).toLocaleLowerCase(lang)]),
     ...(c.about.age === null ? [] : [t(lang, 'sheet.age', { age: c.about.age })]),
@@ -127,7 +129,20 @@
     {/each}
   {:else if tab === 'people'}
     <ul class="lines people">
-      {#each view.npcs as n (n.name)}
+      {#each view.party as p (p.character.name)}
+        {const f = $derived(p.character)}
+        <li>
+          <Token {lang} name={f.name} colour={colourOf(f.name)} friend />
+          <div>
+            <b>{f.name}</b>
+            <p>{t(lang, 'party.class', { species: label(lang, 'species', f.species), name: label(lang, 'class', f.class), level: f.level, ac: f.ac })}</p>
+            <p class="manner">{p.manner[0]?.toLocaleUpperCase(lang)}{p.manner.slice(1)}.</p>
+            {#each p.told as part}<p>{part}</p>{/each}
+            {#if p.more}<p class="manner">{t(lang, p.told.length ? 'party.more' : 'party.silent')}</p>{/if}
+          </div>
+        </li>
+      {/each}
+      {#each others as n (n.name)}
         <li>
           <Token {lang} name={n.name} colour={n.alive ? colourOf(n.name) : DEAD} />
           <div>
@@ -136,7 +151,7 @@
           </div>
         </li>
       {:else}
-        <li>{t(lang, 'people.empty')}</li>
+        {#if !view.party.length}<li>{t(lang, 'people.empty')}</li>{/if}
       {/each}
     </ul>
   {:else}
@@ -252,6 +267,9 @@
   small {
     color: var(--soft);
     font-size: 15px;
+  }
+  .manner {
+    color: var(--soft);
   }
   .scene {
     margin-bottom: 16px;

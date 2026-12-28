@@ -69,7 +69,7 @@
 
   const life = $derived(view?.character.life)
   const over = $derived(life === 'dead' && !live)
-  const names = $derived([...(view?.npcs ?? []), ...(view?.map?.people ?? [])].map((p) => p.name))
+  const names = $derived([...(view?.npcs ?? []), ...(view?.map?.people ?? []), ...(view?.party ?? []).map((p) => p.character)].map((p) => p.name))
   /** The telling without a line that only repeats the name of the place above it. */
   function told(p: Live, now: boolean) {
     let text = p.narration.trimStart()

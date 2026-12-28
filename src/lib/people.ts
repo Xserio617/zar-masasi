@@ -10,3 +10,8 @@ export const PLAYER = '#2f8394'
 export const FOE = '#a12f35'
 export const DEAD = '#55585c'
 export const letterOf = (name: string, lang: string) => [...name.trim()][0]?.toLocaleUpperCase(lang) ?? ''
+/** The ring around the token of a companion. */
+export const FRIEND_RIM = '#8fce7c'
+
+const HURT = 1 / 3
+export const low = (c: { hp: number; max_hp: number }) => c.hp <= c.max_hp * HURT

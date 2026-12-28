@@ -3,7 +3,7 @@
   import Token from './Token.svelte'
   import type { Lang, PlayerView } from './api'
   import { t } from './i18n'
-  import { DEAD, PLAYER } from './people'
+  import { DEAD, PLAYER, colourOf, low } from './people'
 
   let { lang, view }: { lang: Lang; view: PlayerView } = $props()
   const c = $derived(view.character)
@@ -17,7 +17,7 @@
   <div class="health">
     <span class="name">{c.name} <small>{t(lang, 'status.level', { level: c.level })}</small></span>
     <span class="count"><b>{c.hp}</b> / {c.max_hp} {t(lang, 'sheet.hp')}</span>
-    <div class="bar"><i class={{ low: c.hp * 3 <= c.max_hp }} style:width="{(100 * c.hp) / c.max_hp}%"></i></div>
+    <div class="bar"><i class={{ low: low(c) }} style:width="{(100 * c.hp) / c.max_hp}%"></i></div>
     {#if way.need}
       <div class="bar xp" role="progressbar" aria-label={text} aria-valuenow={way.part} title={text}>
         <i style:width="{way.part}%"></i>
@@ -27,8 +27,45 @@
   <div class="fact"><Icon name="thing_shield" scale={1} /><span><b>{c.ac}</b> {t(lang, 'sheet.ac')}</span></div>
   <div class="fact"><Icon name="gold" scale={1} /><span><b>{gold}</b> {t(lang, 'status.gold')}</span></div>
 </div>
+{#if view.party.length}
+  <div class="party" role="group" aria-label={t(lang, 'party.title')}>
+    {#each view.party as { character: p } (p.name)}
+      {const hp = $derived(view.fight?.team.find((f) => f.name === p.name)?.hp ?? p.hp)}
+      <div class="friend">
+        <Token {lang} name={p.name} colour={colourOf(p.name)} friend size={30} />
+        <span class="name">{p.name}</span>
+        <span class="count">{hp} / {p.max_hp}</span>
+        <div class="bar"><i class={{ low: low({ ...p, hp }) }} style:width="{(100 * hp) / p.max_hp}%"></i></div>
+      </div>
+    {/each}
+  </div>
+{/if}
 
 <style>
+  .party {
+    display: grid;
+    grid-auto-columns: minmax(0, 1fr);
+    grid-auto-flow: column;
+    gap: 16px;
+    padding: 0 18px 10px;
+  }
+  .friend {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    gap: 2px 8px;
+    align-items: center;
+    font-size: 16px;
+    line-height: 1.1;
+  }
+  .friend > :global(:first-child) {
+    grid-row: span 2;
+  }
+  .friend .name {
+    font-size: 18px;
+  }
+  .friend .bar {
+    height: 9px;
+  }
   .status {
     display: flex;
     align-items: center;

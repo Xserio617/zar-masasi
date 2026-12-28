@@ -357,3 +357,18 @@ test('without spoken words the player has no balloon', async () => {
   expect(screen.queryByRole('group', { name: 'Brynora' })).toBeNull()
   expect(story()).toContain('Dinliyorum')
 })
+
+test('companions have a card with what they told', async () => {
+  const c = { ...view().character, name: 'Theron', species: 'Orc' as const, class: 'Bard' as const, hp: 4, max_hp: 9 }
+  const party = [{ character: c, manner: 'az konuşur', told: ['Bir kervanda doğdu.'], more: true }]
+  const npcs = [...view().npcs, { name: 'Theron', place: 'Meyhane', attitude: 'dost', note: '', alive: true }]
+  const events = [{ type: 'joined' as const, name: 'Theron' }, { type: 'story_told' as const, name: 'Theron', text: 'Bir kervanda doğdu.' }]
+  backend({ open_adventure: () => ({ view: view({ party, npcs }), turns: [turn({ events })], pendingText: null, running: false }) })
+  render(Table, { lang: 'tr', id: 7, onhome: () => {} })
+  expect((await screen.findByRole('log')).textContent).toMatch(/Theron.*takımına katıldı.*Theron.*Bir kervanda doğdu/s)
+  expect(screen.getByRole('group', { name: 'Yoldaşların' }).textContent).toContain('4 / 9')
+  await fireEvent.click(screen.getByRole('tab', { name: 'Kişiler' }))
+  const panel = screen.getByRole('tabpanel').textContent
+  expect(panel).toMatch(/Theron.*Ork Ozan.*az konuşur.*Bir kervanda doğdu.*daha anlatacakları var/si)
+  expect(panel!.match(/Theron/g)).toHaveLength(1)
+})

@@ -36,6 +36,22 @@ const PLACES: Record<string, Slot> = {
   burglars_pack: 'back',
   scholars_pack: 'back',
   priests_pack: 'back',
+  greataxe: 'main_hand',
+  handaxe: 'main_hand',
+  spear: 'main_hand',
+  sickle: 'main_hand',
+  longsword: 'main_hand',
+  scimitar: 'main_hand',
+  longbow: 'main_hand',
+  studded_leather: 'body',
+  explorers_pack: 'back',
+  entertainers_pack: 'back',
+  instrument: 'belt',
+  herbalism_kit: 'belt',
+  crystal: 'neck',
+  orb: 'belt',
+  occult_book: 'belt',
+  mistletoe: 'neck',
   thing_mask: 'head',
   thing_amulet: 'neck',
   thing_cloth: 'back',
@@ -54,7 +70,7 @@ const PLACES: Record<string, Slot> = {
 export const slotOf = (icon: string): Slot | undefined => PLACES[icon]
 
 /** What takes both hands, so nothing fits in the other one. */
-export const TWO_HANDED = ['greatsword', 'shortbow']
+export const TWO_HANDED = ['greatsword', 'greataxe', 'shortbow', 'longbow']
 
 /** The drawing of something, by its name on record. */
 export function iconOf(item: string, things: { name: string; icon: string }[]) {
@@ -63,9 +79,9 @@ export function iconOf(item: string, things: { name: string; icon: string }[]) {
 }
 
 /** The layers of `hero.png` in the order they lie in the picture, which is also back to front. */
-const LAYERS = ['cloak', 'pack', 'body', 'robe', 'leather', 'shirt', 'mail', 'straps', 'clasp', 'amulet', 'symbol', 'belt',
-  'mask', 'greatsword', 'flail', 'javelin', 'shortsword', 'shortbow', 'staff', 'mace', 'blade', 'shield', 'steel',
-  'torch', 'ring'] as const
+const LAYERS = ['cloak', 'pack', 'body', 'robe', 'leather', 'studded', 'shirt', 'mail', 'straps', 'clasp', 'amulet', 'symbol',
+  'crystal', 'mistletoe', 'belt', 'mask', 'greatsword', 'greataxe', 'longsword', 'flail', 'javelin', 'spear', 'shortsword',
+  'scimitar', 'sickle', 'handaxe', 'shortbow', 'longbow', 'staff', 'mace', 'blade', 'shield', 'steel', 'torch', 'ring'] as const
 type Layer = (typeof LAYERS)[number]
 export const LAYER_COUNT = LAYERS.length
 
@@ -75,6 +91,18 @@ const SHOWS: Record<string, Layer[]> = {
   burglars_pack: ['pack', 'straps'],
   scholars_pack: ['pack', 'straps'],
   priests_pack: ['pack', 'straps'],
+  explorers_pack: ['pack', 'straps'],
+  entertainers_pack: ['pack', 'straps'],
+  studded_leather: ['studded'],
+  greataxe: ['greataxe'],
+  longsword: ['longsword'],
+  spear: ['spear'],
+  scimitar: ['scimitar'],
+  sickle: ['sickle'],
+  handaxe: ['handaxe'],
+  longbow: ['longbow'],
+  crystal: ['crystal'],
+  mistletoe: ['mistletoe'],
   leather_armor: ['leather'],
   chain_shirt: ['shirt'],
   robe: ['robe'],

@@ -47,8 +47,11 @@ export interface Worn {
   /** The name on record. */
   item: string
 }
-export type Species = 'Human' | 'Elf' | 'Dwarf' | 'Halfling'
-export type Class = 'Fighter' | 'Rogue' | 'Wizard' | 'Cleric'
+export const SPECIES = ['Human', 'Elf', 'Dwarf', 'Halfling', 'Dragonborn', 'Gnome', 'Goliath', 'Orc', 'Tiefling'] as const
+export type Species = (typeof SPECIES)[number]
+export const CLASSES = ['Fighter', 'Rogue', 'Wizard', 'Cleric', 'Barbarian', 'Bard', 'Druid', 'Monk', 'Paladin', 'Ranger',
+  'Sorcerer', 'Warlock'] as const
+export type Class = (typeof CLASSES)[number]
 export interface Character {
   name: string
   about: About
@@ -81,7 +84,7 @@ export interface MapView {
   /** Row by row; null where the player has not looked yet. */
   cells: (Cell | null)[]
   player: Spot
-  people: (Spot & { name: string; alive: boolean; foe?: string | null })[]
+  people: (Spot & { name: string; alive: boolean; foe?: string | null; friend?: boolean })[]
 }
 /** Something the DM must not forget. Closed ones are over. */
 export interface Fact {
@@ -100,10 +103,19 @@ export interface Chapter {
 export type JournalEdit =
   | { target: 'fact'; id: number; text: string | null }
   | { target: 'chapter'; last_turn: number; text: string | null }
+/** Somebody who travels and fights with the character. */
+export interface Companion {
+  character: Character
+  manner: string
+  /** What they told about themselves so far. */
+  told: string[]
+  more: boolean
+}
 export interface PlayerView {
   character: Character
   scene: { title: string; description: string }
   npcs: { name: string; place: string; attitude: string; note: string; alive: boolean }[]
+  party: Companion[]
   revealed: string[]
   facts: Fact[]
   chapters: Chapter[]
@@ -128,22 +140,30 @@ export interface Strike {
   damage: number[]
   total: number
 }
+type Deed =
+  | 'dash' | 'dodge' | 'retreat' | 'stand' | 'surge' | 'inspire' | 'inspired' | 'mark' | 'hex' | 'rage' | 'reckless'
+  | 'sorcery' | 'rush' | 'relentless' | 'dies'
 export type FightEvent =
   | { type: 'initiative'; order: [name: string, initiative: number][] }
   | { type: 'round'; round: number }
   | { type: 'moved'; name: string; path: Spot[] }
   | { type: 'attack'; name: string; target: string; with: string; strike: Strike; reaction: boolean; left: number }
   | { type: 'graze'; name: string; target: string; total: number; left: number }
-  | { type: 'healed'; name: string; with: string; rolls: number[]; total: number }
-  | { type: 'did'; name: string; what: 'dash' | 'dodge' | 'retreat' | 'stand' | 'surge' }
+  | { type: 'healed'; name: string; with: string; rolls: number[]; total: number; by?: string }
+  | { type: 'softened'; name: string; what: 'rage' | 'deflect' | 'endurance' | 'rush'; total: number }
+  | { type: 'death_save'; name: string; roll: number }
+  | { type: 'did'; name: string; what: Deed }
   | { type: 'escape'; roll: number; modifier: number; total: number; dc: number; success: boolean }
   | { type: 'prone' | 'down' | 'fled'; name: string }
   | { type: 'over'; result: Outcome; xp: number }
   | { type: 'level_up'; level: number; max_hp: number }
 export type FightAction =
   | { type: 'attack'; with: string; target: string }
-  | { type: 'approach'; target: string }
-  | { type: 'begin' | 'dash' | 'dodge' | 'retreat' | 'second_wind' | 'surge' | 'cure' | 'flee' | 'end' }
+  | { type: 'approach' | 'mark' | Help; target: string }
+  | { type: 'begin' | 'dash' | 'dodge' | 'retreat' | 'second_wind' | 'surge' | 'flee' | 'end' }
+  | { type: 'rage' | 'reckless' | 'smite' | 'sorcery' | 'rush' | 'patient_defense' }
+/** What is done for somebody of the team. */
+export type Help = 'healing_word' | 'lay_on_hands' | 'cure' | 'inspire'
 export interface Choice {
   with: string
   /** Pairs of how many and how many sides. */
@@ -163,7 +183,18 @@ export interface Foe {
   fell: Spot | null
   shaken: boolean
   open: boolean
+  slowed: boolean
+  marked: boolean
   away: number | null
+}
+export interface Friend {
+  name: string
+  hp: number
+  max_hp: number
+  life: Life
+  /** Hit points on top that are lost first. */
+  spare: number
+  states: string[]
 }
 export interface FightView {
   /** 0 until the initiative is rolled. */
@@ -171,6 +202,8 @@ export interface FightView {
   result: Outcome | null
   order: [name: string, initiative: number][]
   foes: Foe[]
+  /** The hero comes first. */
+  team: Friend[]
   moves: number
   action: boolean
   bonus: boolean
@@ -178,7 +211,10 @@ export interface FightView {
   dodging: boolean
   attacks: Choice[]
   others: string[]
+  aid: { what: Help; targets: string[] }[]
   slots: number
+  /** How often other things still work. */
+  left: [what: string, count: number][]
   reach: Spot[]
   log: FightEvent[]
 }
@@ -197,6 +233,8 @@ export type GameEvent =
   | { type: 'npc_changed' | 'map_drawn'; name: string }
   | { type: 'scene_changed'; title: string; way?: string; back?: boolean }
   | { type: 'moved'; name: string; path: Spot[] }
+  | { type: 'joined' | 'left'; name: string }
+  | { type: 'story_told'; name: string; text: string }
   | { type: 'item_gained' | 'item_lost'; item: string; count: number }
   | { type: 'secret_revealed'; text: string }
   | { type: 'settled'; kind: string; text: string }

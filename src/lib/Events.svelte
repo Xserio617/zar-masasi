@@ -76,6 +76,15 @@
     <p class="note"><Icon name="ui:laurel" scale={1} /><span><b>{t(lang, 'table.settled')}</b> {e.text}</span></p>
   {:else if e.type === 'fight_begins'}
     <p class="note hurt"><Icon name="thing_blade" scale={1} /><span><b>{t(lang, 'table.fought')}</b> {e.foes.join(', ')}</span></p>
+  {:else if e.type === 'joined'}
+    <div class="gift done">
+      <Icon name="ui:laurel" />
+      <div>{t(lang, 'party.title')} <strong>{t(lang, 'party.joined', { name: e.name })}</strong>{t(lang, 'party.joinedNote')}</div>
+    </div>
+  {:else if e.type === 'left'}
+    <p class="note"><Icon name="thing_cloth" scale={1} /><span>{t(lang, 'party.left', { name: e.name })}</span></p>
+  {:else if e.type === 'story_told'}
+    <p class="note"><Icon name="thing_book" scale={1} /><span><b>{t(lang, 'party.told', { name: e.name })}.</b> {e.text}</span></p>
   {:else if e.type === 'rested'}
     <p class="note"><Icon name="ui:heart" scale={1} /><span>{t(lang, 'table.rested', { healed: e.healed })}</span></p>
   {:else if e.type === 'experience'}

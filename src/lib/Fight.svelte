@@ -2,12 +2,12 @@
   import { onDestroy, tick, untrack } from 'svelte'
   import Icon from './Icon.svelte'
   import Token from './Token.svelte'
-  import { type Choice, type FightAction, type FightEvent, type FightView, type Lang, type PlayerView, codeOf, fight as send } from './api'
+  import { type Choice, type FightAction, type FightEvent, type FightView, type Friend, type Lang, type PlayerView, codeOf, fight as send } from './api'
   import { THROW, after, lasts, line, nameOf } from './battle'
   import { BRASS, WINE, held, paintDie, tumble } from './d20'
   import { type Key, label, t } from './i18n'
   import { still } from './motion'
-  import { FOE, PLAYER } from './people'
+  import { FOE, PLAYER, colourOf, low } from './people'
   import { itemOf } from './tiles'
 
   interface Props {
@@ -23,7 +23,8 @@
   }
   let { lang, id, view, fight, onview, onmoves, onclose }: Props = $props()
 
-  const OTHERS = ['second_wind', 'cure', 'surge', 'dodge', 'dash', 'approach', 'retreat', 'flee', 'end']
+  const OTHERS = ['smite', 'rage', 'reckless', 'mark', 'sorcery', 'second_wind', 'surge', 'patient_defense', 'rush', 'dodge',
+    'dash', 'approach', 'retreat', 'flee', 'end']
 
   /** Choices of this session, on top of the saved log. */
   let told = $state.raw<FightEvent[]>([])
@@ -31,6 +32,8 @@
   let busy = $state(false)
   let error = $state('')
   let chosen = $state('')
+  /** Whom the player wants to help. */
+  let helped = $state('')
   let canvas = $state<HTMLCanvasElement>()
   let list = $state<HTMLElement>()
   let shown = $state(performance.now())
@@ -49,6 +52,19 @@
   const log = $derived(busy ? told : fight.log)
   const over = $derived(fight.log.findLast((e) => e.type === 'over'))
   const others = $derived(OTHERS.filter((o) => fight.others.includes(o) && !(o === 'approach' && target?.away === 1)))
+  const alone = $derived(fight.team.length < 2)
+  /** Whom a kind of help is for: who was picked, or else who needs it most. */
+  const patient = $derived((targets: string[]) =>
+    targets.includes(helped)
+      ? helped
+      : fight.team.filter((f) => targets.includes(f.name)).toSorted((a, b) => a.hp / a.max_hp - b.hp / b.max_hp)[0]?.name)
+  const left = $derived(new Map(fight.left))
+  const often = $derived((what: string) => (left.has(what) ? ` (${left.get(what)})` : ''))
+  const states = $derived((f: Friend) => [
+    ...(typeof f.life === 'object' ? [t(lang, 'state.dying')] : f.life === 'awake' ? [] : [t(lang, `state.${f.life}`)]),
+    ...f.states.map((s) => label(lang, 'state', s)),
+    ...(f.spare ? [t(lang, 'state.spare', { spare: f.spare })] : []),
+  ])
   const at = $derived((a: Choice) => a.targets.find((s) => s.name === target?.name))
   const wait = (ms: number) => new Promise((r) => setTimeout(r, still ? 0 : ms))
 
@@ -127,13 +143,32 @@
     <ol aria-label={t(lang, 'fight.order')}>
       {#each fight.order as [name, initiative]}
         {const foe = $derived(fight.foes.find((f) => f.name === name))}
-        <li class={{ out: foe && foe.fate !== 'standing', acts: now && 'name' in now && now.name === name }} title={name}>
-          <Token {lang} {name} colour={foe ? FOE : PLAYER} you={!foe} size={34} /><span>{initiative}</span>
+        {const friend = $derived(fight.team.slice(1).find((f) => f.name === name))}
+        <li class={{ out: foe ? foe.fate !== 'standing' : friend && friend.life !== 'awake', acts: now && 'name' in now && now.name === name }} title={name}>
+          <Token {lang} {name} colour={foe ? FOE : name === hero ? PLAYER : colourOf(name)} you={name === hero} friend={!foe} size={34} /><span>{initiative}</span>
         </li>
       {/each}
     </ol>
   </header>
 
+  {#if !alone}
+    <div class="foes" role="radiogroup" aria-label={t(lang, 'fight.team')}>
+      {#each fight.team as f, i (f.name)}
+        <button
+          role="radio"
+          class={['foe', { out: f.life !== 'awake' }]}
+          aria-checked={helped === f.name}
+          disabled={busy || !fight.aid.some((a) => a.targets.includes(f.name))}
+          onclick={() => (helped = helped === f.name ? '' : f.name)}
+        >
+          <Token {lang} name={f.name} colour={i ? colourOf(f.name) : PLAYER} you={!i} friend size={42} />
+          <span class="who"><b>{f.name}</b> <small>{f.hp} / {f.max_hp}</small></span>
+          <span class="bar"><i class={{ low: low(f) }} style:width="{(100 * f.hp) / f.max_hp}%"></i></span>
+          <span class="state">{states(f).join(', ')}</span>
+        </button>
+      {/each}
+    </div>
+  {/if}
   <div class="foes" role="radiogroup" aria-label={t(lang, 'fight.foes')}>
     {#each fight.foes as f (f.name)}
       {const up = $derived(f.fate === 'standing')}
@@ -156,6 +191,8 @@
               f.away === 1 ? t(lang, 'fight.beside') : t(lang, 'fight.away', { away: f.away ?? '?' }),
               ...(f.open ? [t(lang, 'fight.open')] : []),
               ...(f.shaken ? [t(lang, 'fight.shaken')] : []),
+              ...(f.slowed ? [t(lang, 'fight.slowed')] : []),
+              ...(f.marked ? [t(lang, 'fight.marked')] : []),
             ].join(', ')}
           {:else}{t(lang, `fight.${f.fate as 'down' | 'fled'}`)}{/if}
         </span>
@@ -167,7 +204,7 @@
     <canvas bind:this={canvas} width="260" height="240" aria-hidden="true"></canvas>
     <div aria-live="polite">
       {#if headline}
-        <strong class={{ bad: last?.type === 'attack' && last.target === hero && last.strike.hit }}>{headline.text}</strong>
+        <strong class={{ bad: last?.type === 'attack' && last.strike.hit && fight.team.some((f) => f.name === last.target) }}>{headline.text}</strong>
         {#if headline.numbers}<span>{headline.numbers}</span>{/if}
       {/if}
     </div>
@@ -210,7 +247,7 @@
           ...(fight.bonus ? [t(lang, 'fight.bonus')] : []),
           t(lang, 'fight.moves', { moves: fight.moves }),
           ...(fight.slots ? [t(lang, 'fight.slots', { slots: fight.slots })] : []),
-          ...(fight.prone ? [t(lang, 'fight.prone')] : []),
+          ...(alone ? states(fight.team[0]) : []),
         ].join(', ')}
       </p>
       <div class="attacks">
@@ -230,12 +267,18 @@
         {/each}
       </div>
       <div class="others">
+        {#each fight.aid as { what, targets } (what)}
+          {const whom = $derived(patient(targets))}
+          <button class="btn quiet" title={label(lang, 'actNote', what)} onclick={() => act({ type: what, target: whom })}
+            >{t(lang, `act.${what}`)}{often(what)}{alone ? '' : `: ${whom}`}</button
+          >
+        {/each}
         {#each others as o}
           <button
             class={['btn', { quiet: o !== 'end' }]}
             title={label(lang, 'actNote', o)}
-            onclick={() => act(o === 'approach' ? { type: o, target: target.name } : ({ type: o } as FightAction))}
-            >{t(lang, `act.${o}` as Key)}</button
+            onclick={() => act(o === 'approach' || o === 'mark' ? { type: o, target: target.name } : ({ type: o } as FightAction))}
+            >{t(lang, `act.${o}` as Key)}{often(o)}</button
           >
         {/each}
       </div>
@@ -330,6 +373,9 @@
     height: 100%;
     background: linear-gradient(#e0705a 0 2px, #bd4c45 2px 6px, #95323a 6px);
     transition: width 0.4s;
+  }
+  .bar .low {
+    background: linear-gradient(#f5a45a 0 2px, #d9622f 2px 6px, #9c3a22 6px);
   }
   .state {
     color: var(--soft);

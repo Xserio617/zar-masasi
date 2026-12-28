@@ -102,7 +102,7 @@ test('the program can name the character', async () => {
 test('class and species are chosen and shown with what they bring', async () => {
   const { calls, onopen } = open({ list_adventures: () => [], create_adventure: () => 9 })
   await fireEvent.click(await screen.findByRole('button', { name: 'Yeni macera' }))
-  for (const [group, count] of [['Sınıfı', 4], ['Irkı', 4]] as const)
+  for (const [group, count] of [['Sınıfı', 12], ['Irkı', 9]] as const)
     expect(within(screen.getByRole('group', { name: group })).getAllByRole('radio')).toHaveLength(count)
   const start = () => screen.getByRole('region', { name: 'Başlangıçta' }).textContent
   await waitFor(() => expect(start()).toMatch(/12 can.*Büyük kılıç/s))

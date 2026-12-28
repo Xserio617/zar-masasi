@@ -5,7 +5,7 @@
   import { animate } from './live'
   import { PACE, along, still } from './motion'
   import { S, paintMap } from './paint'
-  import { DEAD, FOE, PLAYER, colourOf, letterOf } from './people'
+  import { DEAD, FOE, FRIEND_RIM, PLAYER, colourOf, letterOf } from './people'
   import { TILE, loaded } from './tiles'
 
   interface Props {
@@ -72,11 +72,12 @@
     }
   })
   const seen = ({ x, y }: Spot) => !!map.cells[Math.round(y) * map.width + Math.round(x)]
+  const friends = $derived(fight?.team.map((f) => f.name) ?? [])
   const people = $derived([
     ...map.people.map((p) => ({ ...p, ...walked[p.name] })),
     ...Object.entries(walked)
       .filter(([name]) => name !== player && !map.people.some((p) => p.name === name))
-      .map(([name, at]) => ({ name, alive: true, ...at })),
+      .map(([name, at]) => ({ name, alive: true, friend: friends.includes(name), ...at })),
   ].filter(seen))
   const me = $derived(walked[player] ?? map.player)
 
@@ -148,7 +149,7 @@
       const fate = fates.get(p.name)
       if (fate === 'fled') continue
       if (fate === 'standing') token(c, p, p.name, FOE, ['#e0705a', '#7a2430'])
-      else token(c, p, p.name, p.alive && !fate ? colourOf(p.name) : DEAD, ['#b98147', '#5a3420'])
+      else token(c, p, p.name, p.alive && !fate ? colourOf(p.name) : DEAD, p.friend ? [FRIEND_RIM, '#35592f'] : ['#b98147', '#5a3420'])
     }
     token(c, me, player, PLAYER, ['#ffe08a', '#a8752c'])
   })

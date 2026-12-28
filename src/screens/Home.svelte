@@ -11,6 +11,8 @@
     type Gender,
     type Lang,
     type Species,
+    CLASSES,
+    SPECIES,
     codeOf,
     createAdventure,
     listAdventures,
@@ -35,8 +37,6 @@
   const GENDERS: Gender[] = ['open', 'woman', 'man', 'nonbinary']
   let gender = $state<Gender>('open')
   let age = $state<number | null>(null)
-  const CLASSES: Class[] = ['Fighter', 'Rogue', 'Wizard', 'Cleric']
-  const SPECIES: Species[] = ['Human', 'Elf', 'Dwarf', 'Halfling']
   let chosen = $state<Class>('Fighter')
   let species = $state<Species>('Human')
   /** What the chosen character starts as. */
@@ -237,7 +237,7 @@
   }
   .choices {
     display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-template-columns: repeat(3, minmax(0, 1fr));
     gap: 8px;
   }
   .choice {

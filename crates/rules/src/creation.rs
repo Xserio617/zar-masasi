@@ -4,7 +4,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::{Abilities, Ability, About, Character, Item, ItemKind, Life, Skill, put_on};
+use crate::{Abilities, Ability, About, Character, Item, ItemKind, Life, Skill, Spent, put_on};
 
 /// Names on record are written as they are here.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -166,6 +166,7 @@ impl Character {
             items: items.iter().map(|&(kind, count)| Item { kind, count }).collect(),
             story_items: vec![],
             worn: vec![],
+            spent: Spent::default(),
         };
         c.max_hp = c.hit_points();
         c.hp = c.max_hp;

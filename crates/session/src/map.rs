@@ -4,6 +4,7 @@
 use std::collections::VecDeque;
 
 use serde::{Deserialize, Serialize};
+use zar_rules::Monster;
 
 use crate::{
     Lang,
@@ -126,6 +127,8 @@ pub struct PersonView {
     pub x: usize,
     pub y: usize,
     pub alive: bool,
+    /// What they are, when they fight the character.
+    pub foe: Option<Monster>,
 }
 
 /// The part of the map the player may know. Unseen tiles are `None`.
@@ -232,7 +235,48 @@ impl Map {
     }
 
     fn in_sight(&self, s: Spot) -> bool {
-        between(self.player, s).all(|b| !self.cell(b).blocks_sight())
+        self.sees(self.player, s)
+    }
+
+    pub(crate) fn sees(&self, from: Spot, to: Spot) -> bool {
+        between(from, to).all(|b| !self.cell(b).blocks_sight())
+    }
+
+    /// Whether two people on these tiles can strike each other.
+    pub(crate) fn adjacent(&self, a: Spot, b: Spot) -> bool {
+        a != b && a.x.abs_diff(b.x) < 2 && a.y.abs_diff(b.y) < 2 && self.touches(a, b)
+    }
+
+    /// The free tiles somebody gets to in so many steps, the nearest first.
+    pub(crate) fn reach(&self, start: Spot, steps: usize) -> Vec<Spot> {
+        let taken: Vec<Spot> = self.people.iter().map(|p| p.at).chain([self.player]).collect();
+        let mut far = vec![usize::MAX; self.cells.len()];
+        far[self.index(start)] = 0;
+        let mut found = vec![start];
+        let mut next = 0;
+        while let Some(&s) = found.get(next) {
+            next += 1;
+            let gone = far[self.index(s)];
+            for to in self.neighbours(s).filter(|_| gone < steps) {
+                let i = self.index(to);
+                let free = self.cells[i].walkable() && !taken.contains(&to);
+                if far[i] == usize::MAX && free && self.touches(s, to) {
+                    far[i] = gone + 1;
+                    found.push(to);
+                }
+            }
+        }
+        found.remove(0);
+        found
+    }
+
+    /// Where somebody new steps into view, so many tiles away if possible.
+    pub(crate) fn entrance(&self, away: std::ops::RangeInclusive<usize>) -> Option<Spot> {
+        let far = |s: Spot| self.player.x.abs_diff(s.x).max(self.player.y.abs_diff(s.y));
+        let open: Vec<Spot> =
+            self.reach(self.player, self.cells.len()).into_iter().filter(|&s| self.in_sight(s)).collect();
+        let good = |s: &&Spot| away.contains(&far(**s));
+        open.iter().rev().find(good).or_else(|| open.iter().max_by_key(|&&s| far(s))).copied()
     }
 
     pub(crate) fn look(&mut self) {
@@ -261,7 +305,7 @@ impl Map {
 
     /// The shortest way from a tile to the first one that will do. Both ends
     /// are part of it. Nobody walks through others.
-    fn way(&self, start: Spot, will_do: impl Fn(Spot) -> bool) -> Option<Vec<Spot>> {
+    pub(crate) fn way(&self, start: Spot, will_do: impl Fn(Spot) -> bool) -> Option<Vec<Spot>> {
         let taken: Vec<Spot> = self.people.iter().map(|p| p.at).chain([self.player]).collect();
         let mut from = vec![None; self.cells.len()];
         let mut queue = VecDeque::from([start]);
@@ -327,7 +371,11 @@ impl Map {
         Some(vec![at])
     }
 
-    pub(crate) fn view(&self, alive: impl Fn(&str) -> bool) -> MapView {
+    pub(crate) fn view(
+        &self,
+        alive: impl Fn(&str) -> bool,
+        foe: impl Fn(&str) -> Option<Monster>,
+    ) -> MapView {
         MapView {
             name: self.name.clone(),
             width: self.width,
@@ -338,7 +386,13 @@ impl Map {
                 .people
                 .iter()
                 .filter(|p| self.in_sight(p.at))
-                .map(|p| PersonView { name: p.name.clone(), x: p.at.x, y: p.at.y, alive: alive(&p.name) })
+                .map(|p| PersonView {
+                    name: p.name.clone(),
+                    x: p.at.x,
+                    y: p.at.y,
+                    alive: alive(&p.name),
+                    foe: foe(&p.name),
+                })
                 .collect(),
         }
     }

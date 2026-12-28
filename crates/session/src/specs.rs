@@ -3,7 +3,7 @@
 
 use serde_json::{Value, json};
 use zar_ai::ToolSpec;
-use zar_rules::{ItemIcon, ItemKind};
+use zar_rules::{ItemIcon, ItemKind, Monster};
 
 use crate::{
     Ground, Lang, Object,
@@ -96,6 +96,32 @@ fn effects(lang: Lang) -> Vec<ToolSpec> {
                 "Heal the player character. count times sides may not exceed 10 times their level.",
             ),
             dice(),
+        ),
+        tool(
+            "start_fight",
+            lang.pick(
+                "Silahlar çekildiğinde dövüşü başlat. Program düşmanları haritaya koyar, dövüşü oyuncuyla tur tur oynar \
+                 ve sana sonucunu bildirir. Karakter tek başına dövüşür, o yüzden az ve zayıf düşman seç; ilk seviyede tek düşman yeter. `kind`, kurallar \
+                 bakımından en yakın olanıdır; `name` oyuncunun gördüğü addır, kayıtlı biriyse kayıttaki adı.",
+                "Start a fight when weapons are drawn. The program puts the foes on the map, plays the fight with the \
+                 player round by round and tells you how it ended. The character fights alone, so choose few and weak \
+                 foes; at the first level one is enough. kind is the closest one the rules know; name is what the player reads, for somebody on record \
+                 the name there.",
+            ),
+            json!({"foes": list(object(json!({
+                "name": text(),
+                "kind": {"type": "string", "enum": Monster::ALL.iter().map(|m| m.name()).collect::<Vec<_>>()}
+            }), &[]))}),
+        ),
+        tool(
+            "rest",
+            lang.pick(
+                "Karakter dinlenir ve can kazanır. Kısa dinlenme sakin bir saattir; uzun dinlenme, güvenli bir yerde \
+                 geçen bütün bir gecedir ve her şeyi yeniler.",
+                "The character rests and recovers. A short rest is a quiet hour; a long one is a whole night in a safe \
+                 place and restores everything.",
+            ),
+            json!({"long": {"type": "boolean"}}),
         ),
         tool(
             "upsert_npc",

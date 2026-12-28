@@ -2,6 +2,7 @@
 
 mod character;
 mod check;
+mod combat;
 mod creation;
 mod dice;
 mod gear;
@@ -13,6 +14,10 @@ pub use character::{
     Abilities, Ability, About, Character, Gender, Item, ItemIcon, ItemKind, Life, Skill, StoryItem,
 };
 pub use check::{CheckRequest, CheckResult, RollMode, ability_check};
+pub use combat::{
+    Attack, Mastery, Monster, Spent, Stats, Strike, cure, fair, foes_allowed, rest, roll_attack, roll_spell,
+    second_wind,
+};
 pub use creation::{Class, Species};
 pub use dice::Dice;
 pub use gear::{Slot, Worn, put_on, take_off};
@@ -36,4 +41,6 @@ pub enum RuleError {
     NotInBag,
     #[error("that cannot be worn or held")]
     NotWearable,
+    #[error("nothing of that is left until the next rest")]
+    NothingLeft,
 }

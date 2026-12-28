@@ -82,7 +82,7 @@ impl ItemIcon {
 }
 
 impl Character {
-    fn wears(&self, kind: ItemKind) -> bool {
+    pub(crate) fn wears(&self, kind: ItemKind) -> bool {
         self.worn.iter().any(|w| w.item == kind.name())
     }
 

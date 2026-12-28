@@ -1,11 +1,11 @@
 use tauri::{State, ipc::Channel};
 use zar_rules::{About, Character, Class, Gender, Species};
-use zar_session::{JournalEdit, PlayerView};
+use zar_session::{FightAction, JournalEdit, PlayerView};
 use zar_storage::{AdventureInfo, Settings};
 
 use crate::{
     error::AppError,
-    service::{LiveMessage, OpenAdventure, PlayedTurn, Service, Setup, random_name as draw_name},
+    service::{FoughtTurn, LiveMessage, OpenAdventure, PlayedTurn, Service, Setup, random_name as draw_name},
 };
 
 /// Holds the error instead when the database could not be opened, so that the
@@ -74,6 +74,11 @@ pub fn edit_journal(app: State<'_, App>, id: i64, edit: JournalEdit) -> Result<P
 #[tauri::command(async)]
 pub fn wear(app: State<'_, App>, id: i64, item: String, on: bool) -> Result<PlayerView, AppError> {
     app.service()?.wear(id, &item, on)
+}
+
+#[tauri::command(async)]
+pub fn fight(app: State<'_, App>, id: i64, action: FightAction) -> Result<FoughtTurn, AppError> {
+    app.service()?.fight(id, &action)
 }
 
 #[tauri::command]

@@ -2,7 +2,7 @@
 //! with, such as those of tools and tiles, stay as they are; next to them stand
 //! the words the interface uses for them.
 
-use zar_rules::{Class, RuleError, Skill, Species};
+use zar_rules::{Class, Monster, RuleError, Skill, Species};
 
 use crate::{FactKind, Lang, state::same_name};
 
@@ -140,6 +140,39 @@ pub(crate) fn skill(lang: Lang, skill: Skill) -> String {
     say!(lang, "{word}", "{skill:?}")
 }
 
+pub(crate) fn monster(lang: Lang, kind: Monster) -> &'static str {
+    use Monster::*;
+    let word = match kind {
+        Bandit => "haydut",
+        Cultist => "tarikatçı",
+        Guard => "muhafız",
+        Noble => "soylu",
+        Scout => "izci",
+        Tough => "kabadayı",
+        Spy => "casus",
+        BanditCaptain => "haydut reisi",
+        GoblinMinion => "goblin çırağı",
+        Goblin => "goblin",
+        GoblinBoss => "goblin reisi",
+        Kobold => "kobold",
+        GiantRat => "dev sıçan",
+        Mastiff => "bekçi köpeği",
+        Wolf => "kurt",
+        DireWolf => "ulu kurt",
+        Boar => "yaban domuzu",
+        BlackBear => "kara ayı",
+        BrownBear => "boz ayı",
+        GiantSpider => "dev örümcek",
+        Skeleton => "iskelet",
+        Zombie => "zombi",
+        Shadow => "gölge",
+        Ghoul => "gulyabani",
+        AnimatedArmor => "canlı zırh",
+        Ogre => "ogre",
+    };
+    lang.pick(word, kind.name())
+}
+
 pub(crate) fn species(lang: Lang, species: Species) -> String {
     let word = match species {
         Species::Human => "İnsan",
@@ -200,6 +233,7 @@ pub(crate) fn rule_error(lang: Lang, e: RuleError) -> String {
         RuleError::Dead => "karakter ölü",
         RuleError::AmountOutOfRange => "miktar sıfırdan büyük olmalı",
         RuleError::NotInBag => "çantada öyle bir şey yok",
+        RuleError::NothingLeft => "bir sonraki dinlenmeye kadar hakkı kalmadı",
         RuleError::NotWearable => "bu giyilemez ve elde tutulamaz",
     };
     say!(lang, "{word}", "{e}")

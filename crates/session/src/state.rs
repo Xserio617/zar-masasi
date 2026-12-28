@@ -1,8 +1,10 @@
 use serde::{Deserialize, Serialize};
 use zar_ai::Usage;
-use zar_rules::{Character, CheckRequest, CheckResult, Progress, RuleError, progress, put_on, take_off};
+use zar_rules::{
+    Character, CheckRequest, CheckResult, Monster, Progress, RuleError, progress, put_on, take_off,
+};
 
-use crate::{MAX_INPUT_CHARS, Map, MapView, Spot};
+use crate::{Fight, FightView, MAX_INPUT_CHARS, Map, MapView, Spot, fight};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -102,6 +104,9 @@ pub struct GameState {
     /// Turns covered by a summary, even if the player deleted it later.
     #[serde(default)]
     pub summarized: u32,
+    /// Kept after its end until the next turn tells how it went on.
+    #[serde(default)]
+    pub fight: Option<Fight>,
     pub usage: Usage,
 }
 
@@ -115,6 +120,7 @@ pub struct PlayerView {
     pub facts: Vec<Fact>,
     pub chapters: Vec<Chapter>,
     pub map: Option<MapView>,
+    pub fight: Option<FightView>,
     pub progress: Progress,
     pub usage: Usage,
 }
@@ -133,6 +139,7 @@ impl GameState {
             facts: vec![],
             chapters: vec![],
             summarized: 0,
+            fight: None,
             usage: Usage::default(),
         }
     }
@@ -145,7 +152,8 @@ impl GameState {
             revealed: self.secrets.iter().filter(|s| s.revealed).map(|s| s.text.clone()).collect(),
             facts: self.facts.clone(),
             chapters: self.chapters.clone(),
-            map: self.map.as_ref().map(|m| m.view(|name| self.is_alive(name))),
+            map: self.map.as_ref().map(|m| m.view(|name| self.is_alive(name), |name| self.foe(name))),
+            fight: fight::view(self),
             progress: progress(&self.character),
             usage: self.usage,
         }
@@ -190,6 +198,11 @@ impl GameState {
                 change(&mut self.chapters, |c| c.last_turn == *last_turn, text, |c| &mut c.text)
             }
         }
+    }
+
+    fn foe(&self, name: &str) -> Option<Monster> {
+        let foes = self.fight.as_ref().map_or(&[][..], |f| &f.foes);
+        foes.iter().find(|f| same_name(&f.name, name)).map(|f| f.kind)
     }
 
     fn is_alive(&self, name: &str) -> bool {
@@ -272,6 +285,14 @@ pub enum GameEvent {
     Settled {
         kind: FactKind,
         text: String,
+    },
+    /// The story stops and the fight takes over.
+    FightBegins {
+        foes: Vec<String>,
+    },
+    Rested {
+        long: bool,
+        healed: i32,
     },
     Experience {
         amount: u32,

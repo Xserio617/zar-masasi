@@ -1,6 +1,6 @@
 use serde::{Deserialize, Serialize};
 
-use crate::{Class, Species, Worn, gear::starting_gear};
+use crate::{Class, Species, Spent, Worn, gear::starting_gear};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -313,6 +313,8 @@ pub struct Character {
     /// What is worn or held. Saves from before that start as a new character does.
     #[serde(default = "starting_gear")]
     pub worn: Vec<Worn>,
+    #[serde(default)]
+    pub spent: Spent,
 }
 
 impl Character {

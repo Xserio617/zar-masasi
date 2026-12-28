@@ -2,6 +2,7 @@
 
 mod chapter;
 mod decide;
+mod fight;
 mod map;
 mod prompt;
 mod records;
@@ -16,6 +17,10 @@ mod words;
 #[cfg(test)]
 mod tests;
 
+pub use fight::{
+    Choice, Fate, Fight, FightAction, FightError, FightEvent, FightView, Foe, FoeView, Outcome, Target,
+    fight_act,
+};
 pub use map::{Cell, Ground, Map, MapView, Object, Person, PersonView, Spot};
 pub use state::{
     Chapter, EditError, Fact, FactKind, GameEvent, GameState, JournalEdit, Lang, Npc, PastTurn, PlayerView,

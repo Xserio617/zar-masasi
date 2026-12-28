@@ -1,7 +1,7 @@
 use serde::Serialize;
 use zar_ai::AiError;
 use zar_rules::RuleError;
-use zar_session::{EditError, TurnError};
+use zar_session::{EditError, FightError, TurnError};
 use zar_storage::StoreError;
 
 /// What the interface gets when something fails: a code it has a text for.
@@ -39,6 +39,7 @@ impl From<TurnError> for AppError {
             TurnError::EmptyInput => "empty_input",
             TurnError::InputTooLong => "input_too_long",
             TurnError::CharacterDead => "character_dead",
+            TurnError::Fighting => "fight_in_progress",
             TurnError::Ai(e) => return e.into(),
             TurnError::ToolLimit => "tool_limit",
             TurnError::NoDecision => "no_decision",
@@ -46,6 +47,12 @@ impl From<TurnError> for AppError {
             TurnError::Refused => "refused",
             TurnError::EmptyReply => "empty_reply",
         })
+    }
+}
+
+impl From<FightError> for AppError {
+    fn from(_: FightError) -> Self {
+        Self::new("not_now")
     }
 }
 

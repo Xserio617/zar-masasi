@@ -134,7 +134,16 @@ fn secrets_are_silent_until_revealed() {
 #[test]
 fn every_tool_has_a_closed_schema() {
     let names: Vec<_> = specs(Lang::En).iter().map(|t| t.name.clone()).collect();
-    let records = ["damage", "heal", "upsert_npc", "set_scene", "record_secret", "reveal_secret"];
+    let records = [
+        "damage",
+        "heal",
+        "start_fight",
+        "rest",
+        "upsert_npc",
+        "set_scene",
+        "record_secret",
+        "reveal_secret",
+    ];
     let things = ["give_item", "give_story_item", "take_item", "remember", "settle"];
     let map = ["draw_map", "paint_map"];
     assert_eq!(names, [&["read"][..], &records, &things, &map, &["resolve"]].concat());

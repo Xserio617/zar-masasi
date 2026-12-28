@@ -4,7 +4,7 @@ use zar_rules::{Dice, Life, Names, death_save, heal};
 use crate::{
     GameEvent, GameState, PastTurn, PlayerView, chapter,
     decide::{Deciding, Decision, Step},
-    prompt,
+    fight, prompt,
     words::say,
 };
 
@@ -39,6 +39,8 @@ pub enum TurnError {
     InputTooLong,
     #[error("the character is dead")]
     CharacterDead,
+    #[error("a fight has to be fought first")]
+    Fighting,
     #[error(transparent)]
     Ai(#[from] AiError),
     #[error("the model kept calling tools")]
@@ -99,6 +101,8 @@ pub fn check_input<'a>(state: &GameState, input: &'a str) -> Result<&'a str, Tur
         Err(TurnError::InputTooLong)
     } else if state.character.life == Life::Dead {
         Err(TurnError::CharacterDead)
+    } else if state.fight.as_ref().is_some_and(|f| f.result.is_none()) {
+        Err(TurnError::Fighting)
     } else {
         Ok(input)
     }
@@ -228,8 +232,10 @@ pub async fn run_turn(
         on_event(LiveEvent::Game(event.clone()));
         events.push(event);
     };
+    let ended = fight::wrap_up(&mut state);
     let (note, opening) = open_turn(&mut state, &mut dice);
     opening.into_iter().for_each(&mut happened);
+    let note = ended.into_iter().chain(note).reduce(|a, b| format!("{a}\n{b}"));
     let note = note.as_deref();
 
     let mut decision = None;

@@ -4,7 +4,7 @@ use std::sync::Mutex;
 use async_trait::async_trait;
 use serde_json::{Value, json};
 use zar_ai::*;
-use zar_rules::{Character, Class, Gender, Life, Species, StoryItem};
+use zar_rules::{Character, Class, Dice, Gender, Life, Species, StoryItem};
 use zar_session::*;
 
 type Call = (&'static str, Value);
@@ -110,6 +110,9 @@ async fn sent(lang: Lang) -> String {
         act("upsert_npc", json!({"name":"Qwerty","place":"","attitude":"","note":"","alive":true})),
         act("reveal_secret", json!({"id":9})),
         act("reveal_secret", json!({"id":2})),
+        act("start_fight", json!({"foes":[{"name":"Zug","kind":"wolf"}]})),
+        act("start_fight", json!({"foes":[{"name":"Zug","kind":"ogre"}]})),
+        act("rest", json!({"long":true})),
     ];
     let more = vec![
         act("settle", json!({"id":9,"achieved":true})),
@@ -159,10 +162,32 @@ async fn sent(lang: Lang) -> String {
         vec![done],
         vec![bad_maps.to_vec(), vec![act("set_scene", travel), resolve(check("easy"))]],
         vec![vec![act("set_scene", home), resolve(check("very_hard"))]],
+        vec![
+            vec![
+                act("draw_map", map.clone()),
+                act("start_fight", json!({"foes":[{"name":"","kind":"wolf"}]})),
+                act("start_fight", json!({"foes":[{"name":"Bram","kind":"wolf"}]})),
+                act("start_fight", json!({"foes":[{"name":"Zug","kind":"wolf"}]})),
+                act("start_fight", json!({"foes":[{"name":"Zug","kind":"wolf"}]})),
+                act("rest", json!({"long":true})),
+            ],
+            vec![resolve(json!({}))],
+        ],
+        vec![vec![act("rest", json!({"long":false})), resolve(json!({}))]],
         vec![vec![resolve(json!({}))]],
     ];
     for (i, script) in all.into_iter().enumerate() {
         if i == 7 {
+            (s.character.hp, s.character.life) = (s.character.max_hp, Life::Awake);
+        }
+        if i == 8 {
+            let mut dice = Dice::from_seed(1);
+            fight_act(&mut s, &FightAction::Begin, &mut dice).unwrap();
+            while fight_act(&mut s, &FightAction::Flee, &mut dice).is_ok() {}
+            assert!(s.player_view().fight.unwrap().result.is_some());
+            (s.character.hp, s.character.life) = (1, Life::Awake);
+        }
+        if i == 9 {
             // A full chapter, and a character who is down.
             history = vec![PastTurn { player: "XX".into(), narration: "XX".into() }; 30];
             (s.character.hp, s.character.life) = (0, Life::Dying { successes: 0, failures: 0 });

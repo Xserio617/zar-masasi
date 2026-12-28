@@ -35,6 +35,7 @@ pub fn run() {
             commands::open_adventure,
             commands::edit_journal,
             commands::wear,
+            commands::fight,
             commands::random_name,
             commands::take_turn,
         ])

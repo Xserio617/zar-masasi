@@ -11,7 +11,7 @@ use tokio::sync::Notify;
 use zar_ai::*;
 use zar_app::{keys::*, service::*};
 use zar_rules::{About, Class, Gender, Species};
-use zar_session::{GameEvent, JournalEdit, Lang};
+use zar_session::{FightAction, FightEvent, GameEvent, JournalEdit, Lang};
 use zar_storage::{ProviderKind, Settings, Store};
 
 const FIGHTER: (Species, Class) = (Species::Human, Class::Fighter);
@@ -360,6 +360,20 @@ fn dressing_is_saved() {
     assert_eq!(f.service.wear(id, "chain_mail", true).unwrap().character.ac, 16);
     assert_eq!(code(f.service.wear(id, "gold", true)), "not_wearable");
     assert_eq!(code(f.service.wear(id, "crown", true)), "no_record");
+}
+
+#[tokio::test]
+async fn a_fight_is_saved_after_every_choice() {
+    let (f, id) = started();
+    assert_eq!(code(f.service.fight(id, &FightAction::Begin)), "not_now");
+    let map = json!({"name":"Avlu","width":12,"height":8,"ground":"grass","areas":[],"player":{"x":2,"y":4},"people":[],"when":"always"});
+    let foes = json!({"foes":[{"name":"Kurt","kind":"wolf"}],"when":"always"});
+    let starts = uses(vec![("draw_map", map), ("start_fight", foes), ("resolve", decision())]);
+    f.service.play(id, "a", &fake(vec![starts, says("Tamam.")]), &|_| {}).await.unwrap();
+    assert_eq!(code(f.service.play(id, "b", &fake(vec![]), &|_| {}).await), "fight_in_progress");
+    let done = f.service.fight(id, &FightAction::Begin).unwrap();
+    assert!(matches!(done.events[0], FightEvent::Initiative { .. }));
+    assert_eq!(f.service.open(id).unwrap().view, done.view);
 }
 
 #[test]

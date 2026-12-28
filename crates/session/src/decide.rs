@@ -362,7 +362,7 @@ impl<'a> Deciding<'a> {
     fn needs(&self, call: &ToolCall) -> Vec<Need> {
         match call.name.as_str() {
             "give_item" | "give_story_item" | "take_item" => vec![Need::Bag],
-            "damage" | "heal" => vec![Need::Character],
+            "damage" | "heal" | "rest" | "start_fight" => vec![Need::Character],
             "paint_map" if !self.effects.iter().any(|e| e.call.name == "draw_map") => {
                 vec![Need::Map]
             }
@@ -670,6 +670,8 @@ impl Decision {
                         Some(
                             GameEvent::Damage { .. }
                             | GameEvent::Heal { .. }
+                            | GameEvent::FightBegins { .. }
+                            | GameEvent::Rested { .. }
                             | GameEvent::ItemGained { .. }
                             | GameEvent::ItemLost { .. },
                         ) => told.push(text),

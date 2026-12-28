@@ -10,7 +10,8 @@ use serde::Serialize;
 use zar_ai::{AiError, Anthropic, Model, OpenAiCompat, Probe, Reply, Request, Usage, probe};
 use zar_rules::{About, Character, Class, Dice, Gender, Names, Species};
 use zar_session::{
-    GameEvent, GameState, JournalEdit, LiveEvent, PastTurn, PlayerView, check_input, run_turn,
+    FightAction, FightEvent, GameEvent, GameState, JournalEdit, LiveEvent, PastTurn, PlayerView, check_input,
+    fight_act, run_turn,
 };
 use zar_storage::{AdventureInfo, ProviderKind, SavedTurn, Settings, Store};
 
@@ -40,6 +41,13 @@ pub struct OpenAdventure {
 pub struct PlayedTurn {
     pub view: PlayerView,
     pub turn: SavedTurn,
+}
+
+/// What came of a choice in a fight, one thing after the other.
+#[derive(Clone, Debug, Serialize)]
+pub struct FoughtTurn {
+    pub view: PlayerView,
+    pub events: Vec<FightEvent>,
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -238,6 +246,15 @@ impl Service {
 
     pub fn wear(&self, id: i64, item: &str, on: bool) -> Result<PlayerView, AppError> {
         self.change(id, |state| Ok(state.wear(item, on)?))
+    }
+
+    pub fn fight(&self, id: i64, action: &FightAction) -> Result<FoughtTurn, AppError> {
+        let mut events = vec![];
+        let view = self.change(id, |state| {
+            events = fight_act(state, action, &mut Dice::from_seed(rand::random()))?;
+            Ok(())
+        })?;
+        Ok(FoughtTurn { view, events })
     }
 
     pub async fn play(

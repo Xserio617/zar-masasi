@@ -1,10 +1,13 @@
 use serde::{Deserialize, de::DeserializeOwned};
 use serde_json::Value;
 use zar_ai::ToolCall;
-use zar_rules::{Character, Dice, Item, ItemIcon, ItemKind, Life, RuleError, StoryItem, damage, heal};
+use zar_rules::{
+    Character, Dice, Item, ItemIcon, ItemKind, Life, Monster, RuleError, StoryItem, damage, heal, rest,
+};
 
 use crate::{
     Cell, Fact, FactKind, GameEvent, GameState, Ground, Lang, Map, Npc, Object, Person, Scene, Secret, Spot,
+    fight,
     map::{MAX_HEIGHT, MAX_WIDTH},
     records::condition,
     state::{fold, same_name},
@@ -158,6 +161,25 @@ struct DiceInput {
     reason: String,
     count: u32,
     sides: u32,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct FoeInput {
+    name: String,
+    kind: Monster,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct FightInput {
+    foes: Vec<FoeInput>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RestInput {
+    long: bool,
 }
 
 #[derive(Deserialize)]
@@ -328,6 +350,32 @@ pub(crate) fn apply(
                 health(&state.character, lang)
             );
             Ok((text, Some(GameEvent::Heal { reason: input.reason, rolls, total })))
+        }
+        "start_fight" => {
+            let FightInput { foes } = parse(input, lang)?;
+            let foes: Vec<(String, Monster)> = foes.into_iter().map(|f| (f.name, f.kind)).collect();
+            let foes = fight::start(state, &foes)?;
+            Ok((fight::begins(lang, &foes), Some(GameEvent::FightBegins { foes })))
+        }
+        "rest" => {
+            let RestInput { long } = parse(input, lang)?;
+            if state.fight.is_some() {
+                let en = "nobody rests in a fight";
+                return Err(lang.pick("dövüşte dinlenilmez", en).to_owned());
+            }
+            let healed = rest(&mut state.character, long, dice).map_err(|e| words::rule_error(lang, e))?;
+            let time = if long {
+                lang.pick("Uzun bir dinlenme", "A long rest")
+            } else {
+                lang.pick("Kısa bir dinlenme", "A short rest")
+            };
+            let text = say!(
+                lang,
+                "{time}: {healed} can geri geldi. {}",
+                "{time}: {healed} healed. {}",
+                health(&state.character, lang)
+            );
+            Ok((text, Some(GameEvent::Rested { long, healed })))
         }
         "upsert_npc" => {
             let input: NpcInput = parse(input, lang)?;

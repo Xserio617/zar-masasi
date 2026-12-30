@@ -34,6 +34,8 @@ export const tr = {
   'home.premiseHint': 'Örneğin: sisli bir liman, korsanlar, eski bir lanet',
   'home.create': 'Maceraya gir',
   'home.cancel': 'Vazgeç',
+  'home.update': '{version} sürümü çıktı.',
+  'home.download': 'İndirme sayfasını aç',
   'table.home': 'Maceralara dön',
   'table.begin': 'Macerayı başlat',
   'table.beginText': 'Hikâyeyi başlat.',
@@ -759,6 +761,7 @@ export const tr = {
   'error.vault': 'Windows’un kimlik kasasına ulaşılamadı.',
   'error.missing_model': 'Bir model adı yaz.',
   'error.missing_setup': 'Önce ayarlardan bağlantını kur.',
+  'error.browser': 'Tarayıcı açılamadı. Sayfa: github.com/Xserio617/zar-masasi/releases',
   'error.unknown': 'Beklenmeyen bir hata oldu. Tekrar dene.',
 }
 
@@ -798,6 +801,8 @@ export const en: Record<Key, string> = {
   'home.premiseHint': 'For example: a foggy harbour, pirates, an old curse',
   'home.create': 'Enter the adventure',
   'home.cancel': 'Cancel',
+  'home.update': 'Version {version} is out.',
+  'home.download': 'Open the download page',
   'table.home': 'Back to adventures',
   'table.begin': 'Start the adventure',
   'table.beginText': 'Begin the story.',
@@ -1523,6 +1528,7 @@ export const en: Record<Key, string> = {
   'error.vault': 'The Windows credential store could not be reached.',
   'error.missing_model': 'Enter a model name.',
   'error.missing_setup': 'Set up your connection in the settings first.',
+  'error.browser': 'The browser could not be opened. The page is github.com/Xserio617/zar-masasi/releases',
   'error.unknown': 'Something unexpected went wrong. Try again.',
 }
 

@@ -331,6 +331,9 @@ export const succeed = (id: number, heir: Heir) => call<PlayerView>('succeed', {
 export const fight = (id: number, action: FightAction) =>
   call<{ view: PlayerView; events: FightEvent[] }>('fight', { id, action })
 export const randomName = (gender: Gender) => call<string>('random_name', { gender })
+/** The newer version, or null when this is the newest. */
+export const checkUpdate = () => call<string | null>('check_update')
+export const openDownload = () => call<null>('open_download')
 export function takeTurn(id: number, text: string, onmessage: (m: LiveMessage) => void) {
   const channel = new Channel<LiveMessage>()
   channel.onmessage = onmessage

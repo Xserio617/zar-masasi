@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { type Lang, type Setup as SetupInfo, codeOf, getSetup } from './lib/api'
+  import { type Lang, type Setup as SetupInfo, checkUpdate, codeOf, getSetup } from './lib/api'
   import { label, t } from './lib/i18n'
   import Home from './screens/Home.svelte'
   import Setup from './screens/Setup.svelte'
@@ -8,6 +8,7 @@
   let setup = $state<SetupInfo>()
   let error = $state('')
   let lang = $state<Lang>(navigator.language.startsWith('en') ? 'en' : 'tr')
+  let update = $state<string | null>(null)
   let screen = $state<'setup' | 'home' | number>('home')
 
   async function load() {
@@ -20,6 +21,8 @@
     }
   }
   load()
+  // Playing goes on without an answer, so a failed check stays silent.
+  checkUpdate().then((version) => (update = version), () => {})
 
   $effect(() => {
     document.documentElement.lang = lang
@@ -32,7 +35,7 @@
 {:else if setup && screen === 'setup'}
   <Setup {lang} {setup} onsaved={load} onlang={(l) => (lang = l)} onback={setup.settings ? load : undefined} />
 {:else if setup && screen === 'home'}
-  <Home {lang} onopen={(id) => (screen = id)} onsettings={() => (screen = 'setup')} />
+  <Home {lang} {update} onopen={(id) => (screen = id)} onsettings={() => (screen = 'setup')} />
 {:else if typeof screen === 'number'}
   <Table {lang} id={screen} onhome={() => (screen = 'home')} />
 {/if}

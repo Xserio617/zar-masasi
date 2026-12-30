@@ -1,4 +1,4 @@
-use tauri::{State, ipc::Channel};
+use tauri::{AppHandle, State, ipc::Channel};
 use zar_rules::{About, Character, Class, Gender, Species};
 use zar_session::{FightAction, Heir, JournalEdit, PlayerView};
 use zar_storage::{AdventureInfo, Settings};
@@ -6,6 +6,7 @@ use zar_storage::{AdventureInfo, Settings};
 use crate::{
     error::AppError,
     service::{FoughtTurn, LiveMessage, OpenAdventure, PlayedTurn, Service, Setup, random_name as draw_name},
+    update,
 };
 
 /// Holds the error instead when the database could not be opened, so that the
@@ -89,6 +90,16 @@ pub fn fight(app: State<'_, App>, id: i64, action: FightAction) -> Result<Fought
 #[tauri::command]
 pub fn random_name(gender: Gender) -> String {
     draw_name(gender)
+}
+
+#[tauri::command]
+pub async fn check_update(app: AppHandle) -> Result<Option<String>, AppError> {
+    update::newer(update::GITHUB, &app.package_info().version).await
+}
+
+#[tauri::command(async)]
+pub fn open_download() -> Result<(), AppError> {
+    tauri_plugin_opener::open_url(update::DOWNLOAD, None::<&str>).map_err(|_| AppError::new("browser"))
 }
 
 #[tauri::command]

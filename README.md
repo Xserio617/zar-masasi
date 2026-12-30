@@ -33,7 +33,8 @@ Bu ilk sürüm:
 ## Gizlilik
 
 - Key, Windows'un kimlik kasasında durur. Kayıt dosyasına yazılmaz ve ekranda bir daha gösterilmez.
-- Yazdıkların ve maceranın bilgileri, anlatım için seçtiğin sağlayıcıya gider. Başka hiçbir yere veri gönderilmez.
+- Yazdıkların ve maceranın bilgileri, anlatım için seçtiğin sağlayıcıya gider. Başka hiçbir yere gönderilmez.
+- Uygulama açılırken yeni sürüm var mı diye GitHub'a sorar. Bu istekte oyununa ait bir bilgi yoktur, GitHub yalnızca IP adresini görür.
 - Maceralar bilgisayarında, `%APPDATA%\com.zarmasasi.app` klasöründe durur.
 
 ## Geliştirme
@@ -63,7 +64,8 @@ Pick one of 16 classes and 9 species. Twelve classes come from the SRD. The Alch
 are our own. Each class gains one path at level 3. Fights are turn based, and up to four companions fight beside you.
 
 This is a first version, tested on Windows only. Every 30 turns the model starts fresh and reads the past from the records. Your key stays in the Windows credential store. What you write goes to the
-provider you choose and nowhere else.
+provider you choose and nowhere else. When it starts, the app asks GitHub whether there is a newer version. That request
+carries nothing about your game, GitHub only sees your IP address.
 
 The code is under the [MIT licence](LICENSE). The rules come from the SRD 5.2.1, see [ATTRIBUTION.md](ATTRIBUTION.md).
 This project is not affiliated with Wizards of the Coast.

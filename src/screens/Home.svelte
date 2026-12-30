@@ -3,15 +3,17 @@
   import Token from '../lib/Token.svelte'
   import { PLAYER } from '../lib/people'
   import WhoForm, { aboutOf, nobody } from '../lib/WhoForm.svelte'
-  import { type AdventureInfo, type Lang, codeOf, createAdventure, listAdventures } from '../lib/api'
+  import { type AdventureInfo, type Lang, codeOf, createAdventure, listAdventures, openDownload } from '../lib/api'
   import { label, t } from '../lib/i18n'
 
   interface Props {
     lang: Lang
+    /** A newer version of the app. */
+    update?: string | null
     onopen: (id: number) => void
     onsettings: () => void
   }
-  let { lang, onopen, onsettings }: Props = $props()
+  let { lang, update = null, onopen, onsettings }: Props = $props()
 
   let games = $state<AdventureInfo[]>()
   let creating = $state(false)
@@ -48,6 +50,12 @@
       {/if}
     </div>
   </header>
+  {#if update}
+    <div class="update" role="status">
+      <span>{t(lang, 'home.update', { version: update })}</span>
+      <button class="btn quiet" onclick={() => openDownload().catch(fail)}>{t(lang, 'home.download')}</button>
+    </div>
+  {/if}
   {#if error}<p class="error" role="alert">{label(lang, 'error', error)}</p>{/if}
   {#if creating}
     <form onsubmit={create}>
@@ -108,6 +116,12 @@
   }
   .row {
     display: flex;
+    gap: 12px;
+  }
+  .update {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
     gap: 12px;
   }
   form {

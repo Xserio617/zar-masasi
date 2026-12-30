@@ -2,6 +2,7 @@ mod commands;
 mod error;
 pub mod keys;
 pub mod service;
+pub mod update;
 
 use std::fs;
 
@@ -38,6 +39,8 @@ pub fn run() {
             commands::succeed,
             commands::fight,
             commands::random_name,
+            commands::check_update,
+            commands::open_download,
             commands::take_turn,
         ])
         .run(tauri::generate_context!())

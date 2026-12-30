@@ -102,7 +102,7 @@ fn an_alchemist_throws_flasks_and_mends() {
     let acid = way(&a, "acid_flask");
     assert_eq!((acid.dc, acid.dice, acid.slot), (Some(13), (1, 8), false));
     let fire = way(&a, "fire_flask");
-    assert_eq!((fire.dc, fire.dice, fire.area, fire.half, fire.slot), (Some(13), (2, 8), 1, true, true));
+    assert_eq!((fire.dc, fire.dice, fire.area, fire.half, fire.slot), (Some(13), (3, 8), 1, true, true));
     assert_eq!((fire.plus, way(&of(Class::Alchemist, 3), "fire_flask").plus), (0, 3));
     assert!(a.cures() && !a.has_healing_word());
 }

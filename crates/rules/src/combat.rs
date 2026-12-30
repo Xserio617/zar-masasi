@@ -414,7 +414,7 @@ impl Character {
             }
             Class::Alchemist => {
                 let plus = if self.on_path(Class::Alchemist) { spell.max(0) } else { 0 };
-                let fire = Attack { half: true, area: 1, ..saved(slot("fire_flask", (2, 8), 12)) };
+                let fire = Attack { half: true, area: 1, ..saved(slot("fire_flask", (3, 8), 12)) };
                 (Attack { plus, half: true, ..saved(cantrip("acid_flask", 8, 6)) }, Attack { plus, ..fire })
             }
             Class::Witch => {

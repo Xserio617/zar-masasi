@@ -77,10 +77,18 @@ pub(crate) struct Turn {
     pub landed: Option<(String, bool)>,
     /// Strikes with abandon, and is easier to hit until their next turn.
     pub reckless: bool,
+    /// Took the time to aim, so the next attack has advantage.
+    pub aiming: bool,
+    /// Whether what a class can do once in a turn was done.
+    pub special: bool,
 
     // What stays from turn to turn.
     pub raging: bool,
     pub sorcery: bool,
+    /// A rune burns on the weapon.
+    pub runed: bool,
+    /// A paladin's weapon is blessed.
+    pub blessed: bool,
     /// Whether a mark was set in this fight. It moves on when its foe falls.
     pub marking: bool,
     pub quarry: Option<String>,
@@ -230,6 +238,15 @@ pub enum FightAction {
     Mark {
         target: String,
     },
+    /// A witch's look, which leaves a foe open and off balance.
+    EvilEye {
+        target: String,
+    },
+    Aim,
+    RuneEdge,
+    RuneWard,
+    Brace,
+    SacredWeapon,
     Rage,
     Reckless,
     Smite,

@@ -96,6 +96,7 @@
         {/each}
       </ul>
       {#if label(lang, 'magic', who.class)}<p>{t(lang, 'sheet.magic')}: {label(lang, 'magic', who.class)}</p>{/if}
+      <p>{t(lang, 'home.path')}: {label(lang, 'path', who.class)}. {label(lang, 'pathNote', who.class)}.</p>
     </div>
   </section>
 {/if}

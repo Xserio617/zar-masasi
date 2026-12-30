@@ -32,6 +32,8 @@ pub struct Attack {
     pub plus: i32,
     /// More dice of another kind, such as poison.
     pub extra: Option<(u32, u32)>,
+    /// And more again, such as a rune on the blade.
+    pub more: Option<(u32, u32)>,
     /// How far it goes well and how far at all. Without one it needs reach.
     pub range: Option<(usize, usize)>,
     /// Knocks its target over.
@@ -49,7 +51,9 @@ pub struct Attack {
     pub dc: Option<u8>,
     /// It goes for the mind: the saving throw is one of Wisdom, not Dexterity.
     pub wisdom: bool,
-    /// Half of the damage gets through a saving throw.
+    /// It goes for the body: the saving throw is one of Constitution.
+    pub body: bool,
+    /// Half of the damage gets through a saving throw or a miss.
     pub half: bool,
     /// Bursts after the attack, hit or miss: the dice and what dodges them.
     pub burst: Option<((u32, u32), u8)>,
@@ -59,6 +63,16 @@ pub struct Attack {
     pub explodes: u32,
     /// Goes for everybody in front of the attacker.
     pub cone: bool,
+    /// Goes for everybody this close to the target. Zero is the target alone.
+    pub area: usize,
+    /// Heals the friend who needs it most, and spares all friends.
+    pub mends: bool,
+    /// Half of the harm heals whoever attacks.
+    pub drains: bool,
+    /// What a target that is hit has to roll to keep its balance.
+    pub topples: Option<u8>,
+    /// A nineteen is a critical hit as well.
+    pub keen: bool,
     /// Never misses.
     pub sure: bool,
     /// Costs a spell slot.
@@ -75,6 +89,7 @@ impl Attack {
             dice,
             plus,
             extra: None,
+            more: None,
             range: None,
             trips: false,
             mastery: None,
@@ -84,11 +99,17 @@ impl Attack {
             strong: false,
             dc: None,
             wisdom: false,
+            body: false,
             half: false,
             burst: None,
             beams: 1,
             explodes: 0,
             cone: false,
+            area: 0,
+            mends: false,
+            drains: false,
+            topples: None,
+            keen: false,
             sure: false,
             slot: false,
             lucky: false,
@@ -154,10 +175,21 @@ pub fn roll_attack(a: &Attack, ac: u8, mode: RollMode, d: &mut Dice) -> Strike {
     };
     let kept = kept.copied().unwrap_or(1);
     let sum = kept as i32 + a.bonus;
-    let crit = kept == 20;
-    let hit = crit || (kept != 1 && sum >= i32::from(ac));
+    let hit = kept == 20 || (kept != 1 && sum >= i32::from(ac));
+    let crit = hit && kept >= if a.keen { 19 } else { 20 };
     let strike = Strike { rolls, kept, modifier: a.bonus, sum, against: ac, hit, crit, ..Strike::default() };
-    if hit { wound(a, strike, d) } else { strike }
+    if hit {
+        wound(a, strike, d)
+    } else if a.half {
+        halved(a, strike, d)
+    } else {
+        strike
+    }
+}
+
+fn halved(a: &Attack, strike: Strike, d: &mut Dice) -> Strike {
+    let strike = wound(a, strike, d);
+    Strike { total: strike.total / 2, ..strike }
 }
 
 /// Lets the target dodge with what it adds to the saving throw, or hits for
@@ -174,8 +206,7 @@ pub fn roll_spell(a: &Attack, modifier: i32, d: &mut Dice) -> Strike {
     if hit {
         wound(a, strike, d)
     } else if a.half {
-        let strike = wound(a, strike, d);
-        Strike { total: strike.total / 2, ..strike }
+        halved(a, strike, d)
     } else {
         strike
     }
@@ -200,7 +231,7 @@ fn wound(a: &Attack, mut strike: Strike, d: &mut Dice) -> Strike {
         }
         at += 1;
     }
-    if let Some(extra) = a.extra {
+    for extra in a.extra.into_iter().chain(a.more) {
         strike.damage.extend(pool(d, extra, strike.crit));
     }
     strike.total = (strike.damage.iter().sum::<u32>() as i32 + a.plus).max(1);
@@ -210,7 +241,8 @@ fn wound(a: &Attack, mut strike: Strike, d: &mut Dice) -> Strike {
 impl Attack {
     /// Whether it is made with a weapon or bare hands and not with magic.
     pub fn armed(&self) -> bool {
-        matches!(self.name, "fists" | "flurry") || ItemKind::ALL.iter().any(|k| k.name() == self.name)
+        matches!(self.name, "fists" | "flurry" | "shield_bash")
+            || ItemKind::ALL.iter().any(|k| k.name() == self.name)
     }
 
     /// Whether it needs reach or somebody holds on to it.
@@ -223,7 +255,8 @@ impl Character {
     /// Attacks with one action.
     pub fn strikes(&self) -> u32 {
         use Class::*;
-        let trained = matches!(self.class, Fighter | Barbarian | Monk | Paladin | Ranger);
+        let trained =
+            matches!(self.class, Fighter | Barbarian | Monk | Paladin | Ranger | Runeblade | Shieldbearer);
         1 + u32::from(trained && self.level > 4)
     }
 
@@ -246,7 +279,7 @@ impl Character {
     pub(crate) fn casting(&self) -> i32 {
         use Class::*;
         self.modifier(match self.class {
-            Cleric | Druid | Ranger => Ability::Wis,
+            Cleric | Druid | Ranger | Witch => Ability::Wis,
             Bard | Paladin | Sorcerer | Warlock => Ability::Cha,
             _ => Ability::Int,
         })
@@ -276,7 +309,7 @@ impl Character {
         let masters = matches!(self.class, Fighter | Rogue | Barbarian | Paladin | Ranger);
         let knows = w.simple
             || match self.class {
-                Fighter | Barbarian | Paladin | Ranger => true,
+                Fighter | Barbarian | Paladin | Ranger | Runeblade | Shieldbearer => true,
                 Rogue => w.fine || w.light,
                 Monk => w.light,
                 _ => false,
@@ -319,14 +352,23 @@ impl Character {
             let fists = Attack::melee("fists", able + trained, (1, self.fist()), able);
             all.push(fists);
             if self.focus_left() > 0 {
-                all.push(Attack { name: "flurry", beams: 2, ..fists });
+                let dc = (8 + trained + self.modifier(Ability::Wis)).clamp(1, 30) as u8;
+                let topples = self.on_path(Class::Monk).then_some(dc);
+                all.push(Attack { name: "flurry", beams: 2, topples, ..fists });
             }
         } else if !all.iter().any(|a| a.close() || a.thrown) {
             let fists = Attack::melee("fists", str + trained, (1, 1), str);
             all.push(Attack { strong: true, ..fists });
         }
+        if self.class == Class::Shieldbearer && self.wears(ItemKind::Shield) {
+            let bash = Attack::melee("shield_bash", str + trained, (1, 4), str);
+            let topples = Some((8 + trained + str).clamp(1, 30) as u8);
+            let mastery = self.on_path(Class::Shieldbearer).then_some(Mastery::Sap);
+            all.push(Attack { strong: true, topples, mastery, ..bash });
+        }
         let lucky = self.species == Species::Halfling;
-        all.into_iter().map(|a| Attack { lucky, ..a }).collect()
+        let champion = self.on_path(Class::Fighter);
+        all.into_iter().map(|a| Attack { lucky, keen: champion && a.armed(), ..a }).collect()
     }
 
     fn add_magic(&self, all: &mut Vec<Attack>) {
@@ -340,7 +382,7 @@ impl Character {
         let (small, big) = match self.class {
             Class::Wizard => {
                 let darts = Attack { sure: true, bonus: 0, plus: 3, ..slot("magic_missile", (3, 4), 24) };
-                (cantrip("fire_bolt", 10, 24), darts)
+                (Attack { half: self.on_path(Class::Wizard), ..cantrip("fire_bolt", 10, 24) }, darts)
             }
             Class::Cleric => {
                 let bolt = Attack { mastery: Some(Mastery::Vex), ..slot("guiding_bolt", (4, 6), 24) };
@@ -356,6 +398,10 @@ impl Character {
             }
             Class::Druid => {
                 let knife = Attack { burst: Some(((2, 6), dc)), ..slot("ice_knife", (1, 10), 12) };
+                if self.on_path(Class::Druid) && self.channels_left() > 0 {
+                    let thorns = saved(Attack::ranged("lands_aid", 0, (2, 6), 0, (12, 12)));
+                    all.push(Attack { body: true, half: true, area: 2, mends: true, ..thorns });
+                }
                 (cantrip("starry_wisp", 8, 12), knife)
             }
             Class::Sorcerer => {
@@ -365,6 +411,15 @@ impl Character {
             Class::Warlock => {
                 let blast = Attack { dice: (1, 10), beams: grown, ..cantrip("eldritch_blast", 10, 24) };
                 return all.push(blast);
+            }
+            Class::Alchemist => {
+                let plus = if self.on_path(Class::Alchemist) { spell.max(0) } else { 0 };
+                let fire = Attack { half: true, area: 1, ..saved(slot("fire_flask", (2, 8), 12)) };
+                (Attack { plus, half: true, ..saved(cantrip("acid_flask", 8, 6)) }, Attack { plus, ..fire })
+            }
+            Class::Witch => {
+                let drain = Attack { half: true, drains: true, ..saved(slot("life_drain", (3, 6), 12)) };
+                (Attack { body: true, ..saved(cantrip("wither", 10, 12)) }, Attack { body: true, ..drain })
             }
             _ => return,
         };

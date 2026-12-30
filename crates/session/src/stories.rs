@@ -216,6 +216,62 @@ fn turkish(class: Class) -> [[&'static str; 4]; 2] {
                 "Sözleşmenin ikinci imzasını sil",
             ],
         ],
+        Class::Alchemist => [
+            [
+                "Bir kasabanın eczacısıydı. Vebayı durduran ilacı o buldu, ama ustası kendi adına yazdı.",
+                "O ilacın eksik son sayfasını arıyor; onsuz ilaç birkaç yıl sonra etkisini yitiriyor.",
+                "İlacı ilk kez kendi üstünde denedi. O günden beri uyumuyor ve bunu kimseye söylemedi.",
+                "İlacın eksik sayfasını bul",
+            ],
+            [
+                "Bir madende patlayıcı hazırlardı. Fitili her zaman kendi yakar, en son kendi çıkardı.",
+                "Göçükte kaybolan ustabaşının sağ olduğuna inanıyor; geceleri taşın içinden vurma sesi duymuş.",
+                "Göçüğe yol açan karışımı o tartmıştı. Terazinin ayarını birisi bozmuş ama kanıtı yok.",
+                "Göçüğün altındaki sesi bul",
+            ],
+        ],
+        Class::Runeblade => [
+            [
+                "Bir mezar taşı ustasının çırağıydı. Taşa yazdığı bir harf bir gece ışımaya başladı.",
+                "Aynı harfi taşıyan altı taş daha olduğunu öğrendi. Hepsini görüp yazıyı tamamlamak istiyor.",
+                "Yazının yarısını okudu bile. Bir uyarı değil, bir çağrı; ve o, ilk harfi kendi eliyle yazdı.",
+                "Yedi taşın yazısını tamamla",
+            ],
+            [
+                "Bir kılıç ustasının evinde büyüdü. Evin son kılıcı ona kaldı, üstündeki rünler hâlâ sönük.",
+                "Kılıcı uyandıracak rünü bilen son kişiyi arıyor.",
+                "Kılıç bir kez uyandı ve o gece ev yandı. Bunu yangından sağ çıkan kardeşine hiç anlatmadı.",
+                "Kılıcın sönük rünlerini uyandır",
+            ],
+        ],
+        Class::Witch => [
+            [
+                "Bataklığın kıyısında tek başına yaşardı. Köylüler gündüz ondan kaçar, gece kapısını çalardı.",
+                "Kapısına bırakılan bebeği bir aileye verdi. Şimdi büyümüş olmalı; iyi olduğunu görmek istiyor.",
+                "Bebeği bırakan, köyün en saygın kişisiydi. Sır karşılığında aldığı yüzüğü hâlâ saklıyor.",
+                "Bataklıkta bırakılan çocuğu bul",
+            ],
+            [
+                "Üç kız kardeşin en küçüğü gibi büyütüldü, ama ablaları olan cadılarla kan bağı yoktu.",
+                "Ablaları bir gecede ortadan kayboldu. Geride üç fincan bıraktılar, biri hâlâ sıcaktı.",
+                "Üçüncü fincan onundu. Çayı içmedi, çünkü ne olacağını biliyordu ve onları uyarmadı.",
+                "Kayıp iki cadının izini sür",
+            ],
+        ],
+        Class::Shieldbearer => [
+            [
+                "Bir kervanın önünde yürür, ilk taşı, ilk oku kalkanıyla karşılardı.",
+                "Son kervandan geriye bir isim listesi kaldı. Her birinin evine gidip haber vermek istiyor.",
+                "Listede olmayan biri daha vardı: kaçak bir yolcu. Onu kendisi saklamıştı ve saldıranlar onu arıyordu.",
+                "Kervandaki son ismin evini bul",
+            ],
+            [
+                "Bir kraliçenin kalkanıydı. On iki yıl boyunca hep bir adım önünde durdu.",
+                "Kraliçenin mührünü taşıyan bir mektup aldı. Oysa kraliçeyi kendi elleriyle gömmüştü.",
+                "Gömdüğü tabut hafifti. O gün bunu fark etti ve sustu, çünkü biri ona susmasını emretti.",
+                "Kraliçenin mektubunu kimin yazdığını öğren",
+            ],
+        ],
     }
 }
 
@@ -387,6 +443,62 @@ fn english(class: Class) -> [[&'static str; 4]; 2] {
                 "They do not know when they signed it. There is a second signature below that nobody can read.",
                 "At night the second signature gets a little clearer. It begins like the name of somebody they know.",
                 "Erase the second signature on the contract",
+            ],
+        ],
+        Class::Alchemist => [
+            [
+                "They were a town's apothecary. They found the cure that stopped a plague, and their master signed it.",
+                "They are looking for the missing last page of that cure. Without it, it stops working after a few years.",
+                "They tried the cure on themselves first. They have not slept since, and have told nobody.",
+                "Find the missing page of the cure",
+            ],
+            [
+                "They mixed blasting powder in a mine, always lit the fuse themselves and always came out last.",
+                "They believe the foreman lost in the cave-in is alive. At night they heard knocking inside the rock.",
+                "They weighed the powder that brought the roof down. Somebody had tampered with the scales, but there is no proof.",
+                "Find the knocking below the cave-in",
+            ],
+        ],
+        Class::Runeblade => [
+            [
+                "They were apprenticed to a carver of gravestones. One night a letter they had cut began to glow.",
+                "They learned of six more stones with that letter. They want to see them all and complete the writing.",
+                "They have already read half of it. It is not a warning but a summons, and they cut the first letter themselves.",
+                "Complete the writing on the seven stones",
+            ],
+            [
+                "They grew up in the house of a swordsmith. The last blade of that house is theirs, its runes still dark.",
+                "They are looking for the last person who knows the rune that wakes it.",
+                "The blade woke once, and that night the house burned. They never told the sibling who got out alive.",
+                "Wake the dark runes of the blade",
+            ],
+        ],
+        Class::Witch => [
+            [
+                "They lived alone at the edge of a swamp. Villagers shunned them by day and knocked on their door by night.",
+                "They found a home for a baby left at that door. It must be grown now, and they want to see that all is well.",
+                "The one who left the baby was the most respected person in the village. They still keep the ring that bought their silence.",
+                "Find the child left at the swamp",
+            ],
+            [
+                "They were raised as the youngest of three by two witches who were no kin of theirs.",
+                "The two were gone overnight. They left three cups behind, and one was still warm.",
+                "The third cup was theirs. They did not drink, because they knew what would happen, and they gave no warning.",
+                "Follow the trail of the two lost witches",
+            ],
+        ],
+        Class::Shieldbearer => [
+            [
+                "They walked ahead of a caravan and met the first stone and the first arrow with their shield.",
+                "All that is left of the last caravan is a list of names. They want to bring the news to every home on it.",
+                "Somebody was not on the list: a stowaway. They had hidden that person themselves, and the attackers came for exactly that one.",
+                "Find the home of the last name on the list",
+            ],
+            [
+                "They were the shield of a queen and stood one step ahead of her for twelve years.",
+                "A letter came with the queen's seal. Yet they had buried her with their own hands.",
+                "The coffin they buried was light. They noticed that day and said nothing, because somebody ordered them not to.",
+                "Learn who wrote the queen's letter",
             ],
         ],
     }

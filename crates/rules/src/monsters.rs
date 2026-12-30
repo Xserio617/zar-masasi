@@ -198,6 +198,30 @@ impl Monster {
         }
     }
 
+    /// What they add against magic that goes for the body.
+    pub fn constitution(self) -> i32 {
+        match self {
+            Self::Zombie | Self::Ogre => 3,
+            Self::Tough
+            | Self::BanditCaptain
+            | Self::DireWolf
+            | Self::Boar
+            | Self::BlackBear
+            | Self::BrownBear
+            | Self::Skeleton => 2,
+            Self::Bandit
+            | Self::Guard
+            | Self::Scout
+            | Self::Mastiff
+            | Self::Wolf
+            | Self::GiantSpider
+            | Self::Shadow
+            | Self::AnimatedArmor => 1,
+            Self::Kobold => -1,
+            _ => 0,
+        }
+    }
+
     pub fn undead(self) -> bool {
         matches!(self, Self::Skeleton | Self::Zombie | Self::Shadow | Self::Ghoul)
     }

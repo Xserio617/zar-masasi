@@ -173,10 +173,11 @@ impl Character {
         } else if self.wears(ItemKind::LeatherArmor) {
             11 + dex
         } else {
-            // Two classes learn to do without armour.
+            // Some learn to do without armour.
             let bare = match self.class {
                 Class::Barbarian => self.modifier(Ability::Con),
                 Class::Monk if !self.wears(ItemKind::Shield) => self.modifier(Ability::Wis),
+                Class::Sorcerer if self.on_path(Class::Sorcerer) => self.modifier(Ability::Cha),
                 _ => 0,
             };
             10 + dex + bare.max(0)

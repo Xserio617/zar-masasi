@@ -172,3 +172,11 @@ test('the sheet says class and species, and the magic they know', async () => {
   expect(sheet).toContain('Buçukluk Rahip, 2. seviye')
   expect(sheet).toMatch(/Büyüleri.*Yol Gösterme/s)
 })
+
+test('the sheet tells the path from level three on', async () => {
+  const v = view()
+  Object.assign(v.character, { class: 'Witch', level: 3 })
+  await open({}, { view: v })
+  await fireEvent.click(screen.getByRole('tab', { name: 'Karakter' }))
+  expect(screen.getByRole('tabpanel').textContent).toMatch(/Uzmanlığı.*Çifte Nazar/s)
+})

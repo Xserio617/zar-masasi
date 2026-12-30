@@ -127,3 +127,9 @@ test('half harm, softened blows and help are told', () => {
   expect(line('tr', { type: 'softened', name: 'Garric', what: 'rage', total: 3 })!.text).toContain('3 hasar')
   expect(line('tr', { type: 'death_save', name: 'Garric', roll: 12 })!.text).toContain('12')
 })
+
+test('the evil eye falls on the chosen foe', async () => {
+  const b = open(fight({ others: ['evil_eye', 'end'], left: [['evil_eye', 3]] }), { fight: () => ({ view: view({ fight: fight() }), events: [] }) })
+  await fireEvent.click(await screen.findByRole('button', { name: 'Nazar değdir (3)' }))
+  expect(b.calls.at(-1)!.args.action).toEqual({ type: 'evil_eye', target: 'Kurt' })
+})

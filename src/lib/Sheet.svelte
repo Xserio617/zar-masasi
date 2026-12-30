@@ -119,6 +119,10 @@
     </div>
     <h3>{t(lang, 'sheet.skills')}</h3>
     <p>{c.skills.map((s) => label(lang, 'skill', s)).join(', ')}</p>
+    {#if c.level > 2}
+      <h3>{t(lang, 'sheet.path')}</h3>
+      <p>{label(lang, 'path', c.class)}. {label(lang, 'pathNote', c.class)}.</p>
+    {/if}
     {#if label(lang, 'magic', c.class)}
       <h3>{t(lang, 'sheet.magic')}</h3>
       <p>{label(lang, 'magic', c.class)}</p>

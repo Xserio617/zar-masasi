@@ -50,7 +50,7 @@ export interface Worn {
 export const SPECIES = ['Human', 'Elf', 'Dwarf', 'Halfling', 'Dragonborn', 'Gnome', 'Goliath', 'Orc', 'Tiefling'] as const
 export type Species = (typeof SPECIES)[number]
 export const CLASSES = ['Fighter', 'Rogue', 'Wizard', 'Cleric', 'Barbarian', 'Bard', 'Druid', 'Monk', 'Paladin', 'Ranger',
-  'Sorcerer', 'Warlock'] as const
+  'Sorcerer', 'Warlock', 'Alchemist', 'Runeblade', 'Witch', 'Shieldbearer'] as const
 export type Class = (typeof CLASSES)[number]
 export interface Character {
   name: string
@@ -162,7 +162,8 @@ export interface Strike {
 }
 type Deed =
   | 'dash' | 'dodge' | 'retreat' | 'stand' | 'surge' | 'inspire' | 'inspired' | 'mark' | 'hex' | 'rage' | 'reckless'
-  | 'sorcery' | 'rush' | 'relentless' | 'dies'
+  | 'sorcery' | 'rush' | 'relentless' | 'dies' | 'evil_eye' | 'aim' | 'rune_edge' | 'rune_ward' | 'brace' | 'sacred_weapon'
+  | 'cutting' | 'toppled' | 'blessing'
 export type FightEvent =
   | { type: 'initiative'; order: [name: string, initiative: number][] }
   | { type: 'round'; round: number }
@@ -170,7 +171,7 @@ export type FightEvent =
   | { type: 'attack'; name: string; target: string; with: string; strike: Strike; reaction: boolean; left: number }
   | { type: 'graze'; name: string; target: string; total: number; left: number }
   | { type: 'healed'; name: string; with: string; rolls: number[]; total: number; by?: string }
-  | { type: 'softened'; name: string; what: 'rage' | 'deflect' | 'endurance' | 'rush'; total: number }
+  | { type: 'softened'; name: string; what: 'rage' | 'deflect' | 'endurance' | 'spare' | 'rush' | 'cover'; total: number }
   | { type: 'death_save'; name: string; roll: number }
   | { type: 'did'; name: string; what: Deed }
   | { type: 'escape'; roll: number; modifier: number; total: number; dc: number; success: boolean }
@@ -179,9 +180,10 @@ export type FightEvent =
   | { type: 'level_up'; level: number; max_hp: number }
 export type FightAction =
   | { type: 'attack'; with: string; target: string }
-  | { type: 'approach' | 'mark' | Help; target: string }
+  | { type: 'approach' | 'mark' | 'evil_eye' | Help; target: string }
   | { type: 'begin' | 'dash' | 'dodge' | 'retreat' | 'second_wind' | 'surge' | 'flee' | 'end' }
   | { type: 'rage' | 'reckless' | 'smite' | 'sorcery' | 'rush' | 'patient_defense' }
+  | { type: 'aim' | 'rune_edge' | 'rune_ward' | 'brace' | 'sacred_weapon' }
 /** What is done for somebody of the team. */
 export type Help = 'healing_word' | 'lay_on_hands' | 'cure' | 'inspire'
 export interface Choice {

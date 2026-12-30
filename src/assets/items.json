@@ -73,7 +73,13 @@
   "with:sorcerous_burst": [7, 8],
   "with:chromatic_orb": [0, 9],
   "with:eldritch_blast": [1, 9],
-  "with:flurry": [2, 9],
-  "with:breath": [3, 9],
-  "with:guiding_bolt": [4, 9]
+  "with:acid_flask": [2, 9],
+  "with:fire_flask": [3, 9],
+  "with:wither": [4, 9],
+  "with:life_drain": [5, 9],
+  "with:lands_aid": [6, 9],
+  "with:shield_bash": [7, 9],
+  "with:flurry": [0, 10],
+  "with:breath": [1, 10],
+  "with:guiding_bolt": [2, 10]
 }

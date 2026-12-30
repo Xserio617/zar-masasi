@@ -23,7 +23,7 @@
   }
   let { lang, id, view, fight, onview, onmoves, onclose }: Props = $props()
 
-  const OTHERS = ['smite', 'rage', 'reckless', 'mark', 'sorcery', 'second_wind', 'surge', 'patient_defense', 'rush', 'dodge',
+  const OTHERS = ['smite', 'rage', 'reckless', 'mark', 'evil_eye', 'aim', 'rune_edge', 'rune_ward', 'brace', 'sacred_weapon', 'sorcery', 'second_wind', 'surge', 'patient_defense', 'rush', 'dodge',
     'dash', 'approach', 'retreat', 'flee', 'end']
 
   /** Choices of this session, on top of the saved log. */
@@ -278,7 +278,7 @@
           <button
             class={['btn', { quiet: o !== 'end' }]}
             title={label(lang, 'actNote', o)}
-            onclick={() => act(o === 'approach' || o === 'mark' ? { type: o, target: target.name } : ({ type: o } as FightAction))}
+            onclick={() => act(o === 'approach' || o === 'mark' || o === 'evil_eye' ? { type: o, target: target.name } : ({ type: o } as FightAction))}
             >{t(lang, `act.${o}` as Key)}{often(o)}</button
           >
         {/each}

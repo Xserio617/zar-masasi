@@ -23,8 +23,8 @@ fn has(c: &Character, name: &str) -> bool {
 }
 
 #[test]
-fn there_are_twelve_classes_and_nine_species() {
-    assert_eq!((Class::ALL.len(), Species::ALL.len()), (12, 9));
+fn there_are_sixteen_classes_and_nine_species() {
+    assert_eq!((Class::ALL.len(), Species::ALL.len()), (16, 9));
 }
 
 #[test]
@@ -122,8 +122,10 @@ fn a_monk_fights_with_bare_hands() {
 fn trained_fighters_strike_twice_from_level_five() {
     use Class::*;
     let twice = |class| at_level(of(class), 5).strikes() == 2;
-    assert!([Fighter, Barbarian, Monk, Paladin, Ranger].into_iter().all(twice));
-    assert!(![Rogue, Wizard, Cleric, Bard, Druid, Sorcerer, Warlock].into_iter().any(twice));
+    assert!([Fighter, Barbarian, Monk, Paladin, Ranger, Runeblade, Shieldbearer].into_iter().all(twice));
+    assert!(
+        ![Rogue, Wizard, Cleric, Bard, Druid, Sorcerer, Warlock, Alchemist, Witch].into_iter().any(twice)
+    );
 }
 
 #[test]
@@ -136,7 +138,7 @@ fn healers_heal_and_others_do_not() {
     for class in Class::ALL {
         use Class::*;
         let d = &mut Dice::from_seed(1);
-        let cures = matches!(class, Cleric | Bard | Druid | Paladin | Ranger);
+        let cures = matches!(class, Cleric | Bard | Druid | Paladin | Ranger | Alchemist);
         assert_eq!(cure(&mut of(class), d).is_ok(), cures, "{class:?}");
         let calls = matches!(class, Cleric | Bard | Druid);
         assert_eq!(healing_word(&mut of(class), d).is_ok(), calls, "{class:?}");

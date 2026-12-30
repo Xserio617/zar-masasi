@@ -21,11 +21,11 @@
 
 <script lang="ts">
   import Icon from './Icon.svelte'
-  import type { Lang } from './api'
-  import { t } from './i18n'
+  import type { Class, Lang } from './api'
+  import { label, t } from './i18n'
   import { still } from './motion'
 
-  let { lang, deed, ondone }: { lang: Lang; deed: Deed; ondone: () => void } = $props()
+  let { lang, deed, hero, ondone }: { lang: Lang; deed: Deed; hero: Class; ondone: () => void } = $props()
 
   const title = $derived(t(lang, deed.quest ? 'feat.quest' : 'feat.level'))
   $effect(() => {
@@ -55,6 +55,7 @@
       <b>{title}</b>
       {#if deed.quest}<h2>{deed.quest}</h2>{/if}
       {#if deed.level}<p>{t(lang, 'feat.reached', deed.level)}</p>{/if}
+      {#if deed.level?.level === 3}<p>{t(lang, 'feat.path', { path: label(lang, 'path', hero), note: label(lang, 'pathNote', hero) })}</p>{/if}
       {#if deed.xp}<p class="xp">{t(lang, 'table.xp', { amount: deed.xp })}</p>{/if}
     </div>
   </div>

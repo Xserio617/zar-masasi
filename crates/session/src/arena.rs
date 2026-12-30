@@ -148,6 +148,18 @@ impl<'a> Arena<'a> {
         self.map.adjacent(self.spot(friend), self.at(foe))
     }
 
+    /// The attacks of whoever acts, with what lies on their weapon.
+    fn ways(&self) -> Vec<Attack> {
+        let (c, turn) = (self.c(), self.turn());
+        let blessing = if turn.blessed { c.modifier(Ability::Cha).max(1) } else { 0 };
+        let rune = turn.runed.then_some((1, 4));
+        let ready = |a: Attack| match a.armed() {
+            true => Attack { bonus: a.bonus + blessing, more: rune, ..a },
+            false => a,
+        };
+        c.attacks().into_iter().map(ready).collect()
+    }
+
     fn in_reach(&self, foe: usize) -> bool {
         self.touches(self.now, foe)
     }
@@ -248,6 +260,65 @@ impl<'a> Arena<'a> {
                 (self.turn_mut().marking, self.turn_mut().quarry) = (true, Some(name));
                 self.did(if self.c().class == Class::Warlock { "hex" } else { "mark" });
             }
+            FightAction::EvilEye { target } => {
+                let foe = self.fight.find(target).filter(|&i| self.can_eye(i)).ok_or(FightError::NotNow)?;
+                self.spend_bonus()?;
+                self.team[self.now].spent.eye += 1;
+                let at = self.at(foe);
+                let near = |&i: &usize| i != foe && away(at, self.at(i)) <= 2;
+                let second = self.fight.standing().filter(near).min_by_key(|&i| away(at, self.at(i)));
+                let second = second.filter(|_| self.c().on_path(Class::Witch));
+                for i in std::iter::once(foe).chain(second) {
+                    (self.fight.foes[i].open, self.fight.foes[i].shaken) = (true, true);
+                }
+                self.did("evil_eye");
+            }
+            FightAction::Aim => {
+                if !self.can_aim() {
+                    return Err(FightError::NotNow);
+                }
+                self.spend_bonus()?;
+                (self.turn_mut().aiming, self.turn_mut().moves) = (true, 0);
+                self.did("aim");
+            }
+            FightAction::RuneEdge => {
+                if self.turn().runed || self.c().runes_left() == 0 {
+                    return Err(FightError::NotNow);
+                }
+                self.spend_bonus()?;
+                self.team[self.now].spent.rune += 1;
+                self.turn_mut().runed = true;
+                self.did("rune_edge");
+            }
+            FightAction::RuneWard => {
+                if self.c().runes_left() == 0 {
+                    return Err(FightError::NotNow);
+                }
+                self.spend_bonus()?;
+                self.team[self.now].spent.rune += 1;
+                let spare = self.dice.roll(8) as i32 + self.c().modifier(Ability::Int).max(0);
+                self.guarded(self.now, spare);
+                self.did("rune_ward");
+            }
+            FightAction::Brace => {
+                if self.c().braces_left() == 0 {
+                    return Err(FightError::NotNow);
+                }
+                self.spend_bonus()?;
+                self.team[self.now].spent.brace += 1;
+                let c = self.c();
+                let spare = i32::from(c.level) + c.proficiency() + c.modifier(Ability::Con).max(0);
+                self.guarded(self.now, spare);
+                self.did("brace");
+            }
+            FightAction::SacredWeapon => {
+                if !self.can_bless() {
+                    return Err(FightError::NotNow);
+                }
+                self.team[self.now].spent.channel += 1;
+                self.turn_mut().blessed = true;
+                self.did("sacred_weapon");
+            }
             FightAction::Rage => {
                 if !self.can_rage() {
                     return Err(FightError::NotNow);
@@ -281,9 +352,8 @@ impl<'a> Arena<'a> {
                 self.spend_bonus()?;
                 self.team[self.now].spent.rush += 1;
                 let (steps, spare) = (self.c().speed(), self.c().proficiency());
-                let turn = self.turn_mut();
-                turn.moves += steps;
-                turn.spare = turn.spare.max(spare);
+                self.turn_mut().moves += steps;
+                self.guarded(self.now, spare);
                 self.did("rush");
             }
             FightAction::PatientDefense => {
@@ -299,6 +369,12 @@ impl<'a> Arena<'a> {
             FightAction::Begin | FightAction::End => return Err(FightError::NotNow),
         }
         Ok(())
+    }
+
+    /// Spare hit points do not add up.
+    fn guarded(&mut self, friend: usize, spare: i32) {
+        let turn = self.fight.turn_mut(friend);
+        turn.spare = turn.spare.max(spare);
     }
 
     fn spend_action(&mut self) -> Result<(), FightError> {
@@ -388,6 +464,8 @@ impl<'a> Arena<'a> {
             bonus: true,
             raging: old.raging,
             sorcery: old.sorcery,
+            runed: old.runed,
+            blessed: old.blessed,
             marking: old.marking,
             quarry: old.quarry,
             inspired: old.inspired,
@@ -405,7 +483,7 @@ impl<'a> Arena<'a> {
         let turn = self.turn();
         let steps = turn.moves > 0 && !self.pressed();
         let others = self.others();
-        let more = ["second_wind", "surge", "rage", "smite", "patient_defense"];
+        let more = ["second_wind", "surge", "rage", "smite", "patient_defense", "rune_ward", "brace"];
         !turn.action
             && !steps
             && !more.iter().any(|m| others.contains(m))
@@ -417,7 +495,7 @@ impl<'a> Arena<'a> {
 
     fn cost(&self, a: &Attack) -> Option<Cost> {
         let turn = self.turn();
-        if a.name == "flurry" {
+        if matches!(a.name, "flurry" | "shield_bash") {
             return turn.bonus.then_some(Cost::Bonus);
         }
         if (a.armed() || a.cone) && turn.strikes > 0 {
@@ -449,12 +527,17 @@ impl<'a> Arena<'a> {
     fn aim(&self, a: &Attack, foe: usize) -> Option<(RollMode, Option<Vec<Spot>>)> {
         let (from, to, turn) = (self.here(), self.at(foe), self.turn());
         let magic = self.c().class == Class::Sorcerer && turn.sorcery && !a.armed() && a.dc.is_none();
-        let better = self.fight.foes[foe].open || (turn.reckless && a.strong) || magic;
+        let better = self.fight.foes[foe].open || (turn.reckless && a.strong) || magic || turn.aiming;
         if let (true, Some((length, _))) = (a.cone, a.range) {
             let friends = (0..self.team.len()).filter(|&i| i != self.now);
             let mut burnt = friends.filter(|&i| in_cone(from, to, length, self.spot(i)));
             let fits = away(from, to) <= length && self.map.sees(from, to) && burnt.next().is_none();
             return fits.then_some((RollMode::Normal, None));
+        }
+        // Whoever throws fire keeps it away from friends, and from themselves.
+        let burnt = |i: usize| self.team[i].life != Life::Dead && away(self.spot(i), to) <= a.area;
+        if a.area > 0 && !a.mends && (0..self.team.len()).any(burnt) {
+            return None;
         }
         if self.in_reach(foe) {
             let clumsy = !a.close() && !a.thrown && a.dc.is_none();
@@ -474,7 +557,13 @@ impl<'a> Arena<'a> {
 
     fn save(&self, a: &Attack, foe: usize) -> i32 {
         let kind = self.fight.foes[foe].kind;
-        if a.wisdom { kind.wisdom() } else { kind.stats().dexterity }
+        if a.wisdom {
+            kind.wisdom()
+        } else if a.body {
+            kind.constitution()
+        } else {
+            kind.stats().dexterity
+        }
     }
 
     fn choices(&self) -> Vec<Choice> {
@@ -493,17 +582,22 @@ impl<'a> Arena<'a> {
             let other_hand = matches!(cost, Cost::OffHand | Cost::Nick);
             let raging = if self.turn().raging && a.strong { 2 } else { 0 };
             let plus = raging + if other_hand { a.plus.min(0) } else { a.plus };
-            let dice = (0..a.beams).map(|_| a.dice).chain(a.extra).chain(a.burst.map(|b| b.0)).collect();
+            let dice = (0..a.beams)
+                .map(|_| a.dice)
+                .chain(a.extra)
+                .chain(a.more)
+                .chain(a.burst.map(|b| b.0))
+                .collect();
             let off_hand = matches!(cost, Cost::OffHand | Cost::Bonus);
             let with = a.name.to_owned();
             (!targets.is_empty()).then_some(Choice { with, dice, plus, slot: a.slot, off_hand, targets })
         };
-        self.c().attacks().into_iter().filter_map(choice).collect()
+        self.ways().into_iter().filter_map(choice).collect()
     }
 
     fn attack(&mut self, with: &str, target: &str) -> Result<(), FightError> {
         let foe = self.fight.find(target).ok_or(FightError::NotNow)?;
-        let mut a = self.c().attacks().into_iter().find(|a| a.name == with).ok_or(FightError::NotNow)?;
+        let mut a = self.ways().into_iter().find(|a| a.name == with).ok_or(FightError::NotNow)?;
         let cost = self.cost(&a).ok_or(FightError::NotNow)?;
         let (_, path) = self.aim(&a, foe).ok_or(FightError::NotNow)?;
         if let Some(path) = path {
@@ -533,6 +627,7 @@ impl<'a> Arena<'a> {
         spent.slots += u8::from(a.slot);
         spent.focus += u8::from(a.name == "flurry");
         spent.breath += u8::from(a.cone);
+        spent.channel += u8::from(a.mends);
         let thrown = a.thrown && !self.in_reach(foe);
         if let Some(kind) = item(a.name) {
             if !self.c().worn.iter().any(|w| w.item == a.name) {
@@ -544,10 +639,16 @@ impl<'a> Arena<'a> {
                 self.use_up(ItemKind::Arrows);
             }
         }
-        if a.cone {
+        if a.mends {
+            self.lend_life(a.name, a.dice);
+        }
+        if a.cone || a.area > 0 {
             let (from, to) = (self.here(), self.at(foe));
             let length = a.range.map_or(0, |r| r.0);
-            let caught = |&i: &usize| i == foe || in_cone(from, to, length, self.at(i));
+            let caught = |&i: &usize| {
+                let at = self.at(i);
+                i == foe || if a.cone { in_cone(from, to, length, at) } else { away(at, to) <= a.area }
+            };
             for i in self.fight.standing().filter(caught).collect::<Vec<_>>() {
                 self.strike(&a, i, RollMode::Normal, false);
             }
@@ -582,6 +683,7 @@ impl<'a> Arena<'a> {
 
     /// The friend whose turn it is, or who reacts, strikes a foe.
     fn strike(&mut self, a: &Attack, foe: usize, mode: RollMode, reaction: bool) {
+        let plain = *a;
         let mut a = *a;
         let rolled = !a.sure && a.dc.is_none();
         let name = self.fight.foes[foe].name.clone();
@@ -596,9 +698,24 @@ impl<'a> Arena<'a> {
         if self.turn().raging && a.strong {
             a.plus += 2;
         }
+        // What a class adds to one hit in a turn.
+        let (c, turn) = (self.c(), self.turn());
+        let hurt = self.fight.foes[foe].hp < self.fight.foes[foe].kind.stats().hp;
+        let fresh = a.armed() && !turn.special;
+        let wild = turn.raging && turn.reckless && a.strong && !reaction;
+        let frenzy = fresh && c.on_path(Class::Barbarian) && wild;
+        let hunts = fresh && c.on_path(Class::Ranger) && hurt;
+        let echoes = fresh && c.on_path(Class::Runeblade) && turn.runed;
+        if frenzy {
+            a.extra = Some((2, 6));
+        }
+        if hunts {
+            a.more = Some((1, 8));
+        }
         let (stats, save) = (self.fight.foes[foe].kind.stats(), self.save(&a, foe));
         let mut strike = if rolled {
             self.fight.foes[foe].open = false;
+            self.turn_mut().aiming = false;
             roll_attack(&a, stats.ac, mode, self.dice)
         } else {
             roll_spell(&a, save, self.dice)
@@ -612,6 +729,7 @@ impl<'a> Arena<'a> {
         self.landed(foe, a.name, strike, reaction);
         if hit {
             self.turn_mut().sneaked |= sneaks;
+            self.turn_mut().special |= frenzy || hunts || echoes;
             let target = &mut self.fight.foes[foe];
             match a.mastery {
                 Some(Mastery::Vex) => target.open = true,
@@ -619,21 +737,29 @@ impl<'a> Arena<'a> {
                 Some(Mastery::Slow) => target.slowed = true,
                 _ => {}
             }
+            target.shaken |= echoes;
         } else if a.mastery == Some(Mastery::Graze) && a.plus > 0 {
             let left = percent(self.fight.foes[foe].hp - a.plus, stats.hp);
             let by = self.c().name.clone();
             self.events.push(FightEvent::Graze { name: by, target: name.clone(), total: a.plus, left });
             self.hurt(foe, a.plus);
         }
+        let blood = total.min(self.fight.foes[foe].hp) / 2;
         if total > 0 {
             self.hurt(foe, total);
+        }
+        if a.drains {
+            self.mended(self.now, a.name, vec![], blood);
         }
         let stands = |arena: &Self| !arena.over() && arena.fight.foes[foe].fate == Fate::Standing;
         if hit && a.armed() && !reaction && self.in_reach(foe) {
             self.turn_mut().landed = stands(self).then_some((name, crit));
         }
+        if let (true, true, Some(dc)) = (hit, stands(self), a.topples) {
+            self.topple(foe, dc);
+        }
         if let (true, Some((dice, dc))) = (stands(self), a.burst) {
-            let burst = Attack { dice, dc: Some(dc), burst: None, extra: None, ..a };
+            let burst = Attack { dice, dc: Some(dc), burst: None, extra: None, more: None, ..a };
             let strike = roll_spell(&burst, stats.dexterity, self.dice);
             let total = strike.total;
             self.landed(foe, a.name, strike, false);
@@ -645,8 +771,49 @@ impl<'a> Arena<'a> {
             self.drive_away(foe);
         }
         if hit && a.mastery == Some(Mastery::Cleave) && !self.over() && !self.turn().cleaved {
-            self.cleave(&a, foe);
+            self.cleave(&plain, foe);
         }
+    }
+
+    /// Knocks a foe off its feet unless it keeps its balance. Until it stands
+    /// firm again it is easier to hit and slower.
+    fn topple(&mut self, foe: usize, dc: u8) {
+        let f = &mut self.fight.foes[foe];
+        if self.dice.roll(20) as i32 + f.kind.stats().dexterity >= i32::from(dc) {
+            return;
+        }
+        (f.open, f.slowed) = (true, true);
+        let name = f.name.clone();
+        self.events.push(FightEvent::Did { name, what: "toppled".to_owned() });
+    }
+
+    /// The land gives new strength to whoever needs it most.
+    fn lend_life(&mut self, with: &str, (count, sides): (u32, u32)) {
+        let hurt = |&i: &usize| {
+            let c = &self.team[i];
+            let near = away(self.here(), self.spot(i)) <= CALL;
+            c.life != Life::Dead && c.hp < c.max_hp && near
+        };
+        let worst = |&i: &usize| self.team[i].hp * 100 / self.team[i].max_hp.max(1);
+        let Some(friend) = (0..self.team.len()).filter(hurt).min_by_key(worst) else { return };
+        let rolls: Vec<u32> = (0..count).map(|_| self.dice.roll(sides)).collect();
+        let total = rolls.iter().sum::<u32>() as i32;
+        self.mended(friend, with, rolls, total);
+    }
+
+    /// Gives back hit points, no more than are missing. Whoever lay there has
+    /// to get up first.
+    fn mended(&mut self, friend: usize, with: &str, rolls: Vec<u32>, total: i32) {
+        let lay = !self.awake(friend);
+        let c = &mut self.team[friend];
+        let total = total.min(c.max_hp - c.hp);
+        if total < 1 || heal(c, total).is_err() {
+            return;
+        }
+        if lay {
+            self.fight.turn_mut(friend).prone = true;
+        }
+        self.healed(friend, with, rolls, total);
     }
 
     fn landed(&mut self, foe: usize, with: &str, strike: Strike, reaction: bool) {
@@ -731,6 +898,15 @@ impl<'a> Arena<'a> {
         let name = f.name.clone();
         self.leave(&name);
         self.events.push(FightEvent::Down { name });
+        // A fiend rewards every fall its servant brings about or stands next to.
+        for i in self.up().collect::<Vec<_>>() {
+            if self.team[i].on_path(Class::Warlock) && (i == self.now || away(self.spot(i), at) <= 2) {
+                let c = &self.team[i];
+                let (spare, name) = (c.modifier(Ability::Cha).max(0) + i32::from(c.level), c.name.clone());
+                self.guarded(i, spare);
+                self.events.push(FightEvent::Did { name, what: "blessing".to_owned() });
+            }
+        }
         self.check_victory();
     }
 
@@ -966,6 +1142,23 @@ impl<'a> Arena<'a> {
             && self.map.sees(from, to)
     }
 
+    fn can_eye(&self, foe: usize) -> bool {
+        let (from, to) = (self.here(), self.at(foe));
+        self.turn().bonus && self.c().eyes_left() > 0 && away(from, to) <= CALL && self.map.sees(from, to)
+    }
+
+    /// Whoever aims has not walked and will not.
+    fn can_aim(&self) -> bool {
+        let turn = self.turn();
+        let still = turn.moves >= self.c().speed();
+        self.c().aims() && turn.bonus && turn.action && still && !turn.aiming
+    }
+
+    fn can_bless(&self) -> bool {
+        let turn = self.turn();
+        self.c().on_path(Class::Paladin) && turn.action && !turn.blessed && self.c().channels_left() > 0
+    }
+
     fn can_rage(&self) -> bool {
         let heavy = self.c().worn.iter().any(|w| w.item == ItemKind::ChainMail.name());
         self.turn().bonus && !self.turn().raging && !heavy && self.c().rages_left() > 0
@@ -1033,7 +1226,30 @@ impl<'a> Arena<'a> {
             let near = foes().min_by_key(|n| away(self.here(), self.person(n)));
             return near.map(|target| FightAction::Mark { target });
         }
+        let close = foes().map(|n| away(self.here(), self.person(&n))).min().unwrap_or(99);
+        let guards = close < 2 && self.turn().spare == 0;
+        if can("brace") && guards {
+            return Some(FightAction::Brace);
+        }
+        if can("rune_ward") && guards && c.hp * 2 <= c.max_hp {
+            return Some(FightAction::RuneWard);
+        }
+        if can("rune_edge") && self.turn().action && close <= c.speed() {
+            return Some(FightAction::RuneEdge);
+        }
+        if can("sacred_weapon") && close <= c.speed() {
+            return Some(FightAction::SacredWeapon);
+        }
+        if can("evil_eye") {
+            let seen = self.fight.standing().filter(|&i| self.can_eye(i));
+            let near = seen.min_by_key(|&i| away(self.here(), self.at(i)));
+            return near.map(|i| FightAction::EvilEye { target: self.fight.foes[i].name.clone() });
+        }
         if let Some((with, target)) = self.best_blow() {
+            let walks = |a: &Choice| a.with == with && a.targets.iter().any(|t| t.name == target && t.walks);
+            if can("aim") && !self.choices().iter().any(walks) {
+                return Some(FightAction::Aim);
+            }
             return Some(FightAction::Attack { with, target });
         }
         if can("surge") {
@@ -1127,7 +1343,7 @@ impl<'a> Arena<'a> {
             }
             self.now = friend;
             let c = self.c();
-            let mut close = c.attacks().into_iter().filter(|a| a.armed() && (a.close() || a.thrown));
+            let mut close = self.ways().into_iter().filter(|a| a.armed() && (a.close() || a.thrown));
             let blade = close.find(|a| a.name == "fists" || c.worn.iter().any(|w| w.item == a.name));
             if let (true, false, Some(a)) = (self.in_reach(foe), self.turn().reacted, blade) {
                 self.turn_mut().reacted = true;
@@ -1164,6 +1380,7 @@ impl<'a> Arena<'a> {
         let worse = turn.dodging || self.fight.foes[foe].shaken || far || (prone && !near);
         self.fight.foes[foe].shaken = false;
         let mut strike = roll_attack(a, self.team[friend].ac, mode(better, worse), self.dice);
+        self.cutting_words(friend, &mut strike);
         let hit = strike.hit;
         let softened = if hit { self.soften(friend, a, &mut strike) } else { vec![] };
         let total = strike.total;
@@ -1185,9 +1402,55 @@ impl<'a> Arena<'a> {
         }
     }
 
+    /// A bard who sees the blow coming may spoil it with a remark.
+    fn cutting_words(&mut self, friend: usize, strike: &mut Strike) {
+        let over = strike.sum - i32::from(strike.against);
+        let to = self.spot(friend);
+        let ready = |&i: &usize| {
+            let (c, from) = (&self.team[i], self.spot(i));
+            c.on_path(Class::Bard)
+                && c.inspirations_left() > 0
+                && !self.fight.turn(i).reacted
+                && over < c.inspiration() as i32
+                && away(from, to) <= CALL
+                && self.map.sees(from, to)
+        };
+        if !strike.hit || strike.crit {
+            return;
+        }
+        let Some(bard) = self.up().find(ready) else { return };
+        let less = self.dice.roll(self.team[bard].inspiration()) as i32;
+        self.team[bard].spent.inspiration += 1;
+        self.fight.turn_mut(bard).reacted = true;
+        let name = self.team[bard].name.clone();
+        self.events.push(FightEvent::Did { name, what: "cutting".to_owned() });
+        (strike.modifier, strike.sum) = (strike.modifier - less, strike.sum - less);
+        if less > over {
+            (strike.hit, strike.total) = (false, 0);
+            strike.damage.clear();
+        }
+    }
+
+    /// Somebody whose shield reaches a friend who is struck.
+    fn shield_for(&self, friend: usize) -> Option<usize> {
+        self.up().find(|&i| {
+            let c = &self.team[i];
+            let reach = if c.on_path(Class::Shieldbearer) { 2 } else { 1 };
+            i != friend
+                && c.class == Class::Shieldbearer
+                && c.worn.iter().any(|w| w.item == ItemKind::Shield.name())
+                && !self.fight.turn(i).reacted
+                && away(self.spot(i), self.spot(friend)) <= reach
+        })
+    }
+
     /// Takes off what does not get through: rage, a deflected blow, a skin of
-    /// stone and spare hit points, in this order.
+    /// stone, a friend's shield and spare hit points, in this order.
     fn soften(&mut self, friend: usize, a: &Attack, strike: &mut Strike) -> Vec<FightEvent> {
+        let shield = self.shield_for(friend).filter(|_| strike.total > 1);
+        if let Some(i) = shield {
+            self.fight.turn_mut(i).reacted = true;
+        }
         let c = &mut self.team[friend];
         let name = c.name.clone();
         let mut events = vec![];
@@ -1216,9 +1479,13 @@ impl<'a> Arena<'a> {
             let off = self.dice.roll(12) as i32 + c.modifier(Ability::Con);
             less(strike, "endurance", off);
         }
+        if shield.is_some() {
+            let half = strike.total / 2;
+            less(strike, "cover", half);
+        }
         let spare = turn.spare.min(strike.total);
         turn.spare -= spare;
-        less(strike, "rush", spare);
+        less(strike, "spare", spare);
         events
     }
 
@@ -1270,6 +1537,12 @@ impl<'a> Arena<'a> {
             ("reckless", self.can_be_reckless()),
             ("smite", turn.bonus && landed && c.can_smite()),
             ("mark", self.fight.standing().any(|i| self.can_mark(i))),
+            ("evil_eye", self.fight.standing().any(|i| self.can_eye(i))),
+            ("aim", self.can_aim()),
+            ("rune_edge", turn.bonus && !turn.runed && c.runes_left() > 0),
+            ("rune_ward", turn.bonus && c.runes_left() > 0),
+            ("brace", turn.bonus && c.braces_left() > 0),
+            ("sacred_weapon", self.can_bless()),
             ("sorcery", turn.bonus && !turn.sorcery && c.sorceries_left() > 0),
             ("surge", !turn.action && c.surges_left() > 0),
             ("patient_defense", turn.bonus && !turn.dodging && c.focus_left() > 0),
@@ -1306,6 +1579,9 @@ impl<'a> Arena<'a> {
             ("prone", turn.prone),
             ("inspired", turn.inspired > 0),
             ("sorcery", turn.sorcery),
+            ("aiming", turn.aiming),
+            ("runed", turn.runed),
+            ("blessed", turn.blessed),
         ];
         FriendView {
             name: c.name.clone(),
@@ -1344,6 +1620,11 @@ impl<'a> Arena<'a> {
             ("patient_defense", c.focus_left()),
             ("sorcery", c.sorceries_left()),
             ("rush", c.rushes_left()),
+            ("evil_eye", c.eyes_left()),
+            ("rune_edge", c.runes_left()),
+            ("rune_ward", c.runes_left()),
+            ("brace", c.braces_left()),
+            ("sacred_weapon", c.channels_left()),
         ];
         FightView {
             round: self.fight.round,

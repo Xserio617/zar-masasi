@@ -99,6 +99,15 @@ fn play_out(s: &mut GameState, seed: u64) -> Outcome {
             FightAction::Smite
         } else if v.others.contains(&"rage") {
             FightAction::Rage
+        } else if v.others.contains(&"brace") && v.foes.iter().any(|f| f.away == Some(1)) {
+            FightAction::Brace
+        } else if v.others.contains(&"rune_edge") {
+            FightAction::RuneEdge
+        } else if v.others.contains(&"sacred_weapon") {
+            FightAction::SacredWeapon
+        } else if v.others.contains(&"evil_eye") {
+            let near = v.foes.iter().filter(|f| f.fate == Fate::Standing).min_by_key(|f| f.away).unwrap();
+            FightAction::EvilEye { target: near.name.clone() }
         } else if v.action && v.others.contains(&"sorcery") {
             FightAction::Sorcery
         } else if v.others.contains(&"mark") {
@@ -379,5 +388,279 @@ async fn a_monk_strikes_again_with_bare_hands() {
     if view(&s).foes[0].fate == Fate::Standing && !view(&s).action {
         let fists = view(&s).attacks.into_iter().find(|a| a.with == "fists").unwrap();
         assert!(fists.off_hand && fists.plus == 3);
+    }
+}
+
+// --- the paths of level three, and our own classes ---
+
+/// Like `begun`, but with somebody of a level, and full of life.
+async fn at_level(class: Class, level: u8, list: &[(&str, &str)]) -> GameState {
+    let mut s = GameState::new(Lang::Tr, "", Character::at_level("Ada", Species::Human, class, level));
+    s = turn(&s, vec![yard(), foes(list)]).await.0.unwrap().state;
+    act(&mut s, FightAction::Begin, 1).unwrap();
+    (s.character.hp, s.character.life) = (s.character.max_hp, Life::Awake);
+    s
+}
+/// The blows of the hero among the events.
+fn blows(events: &[FightEvent]) -> Vec<(String, String, zar_rules::Strike)> {
+    let blow = |e: &FightEvent| match e {
+        FightEvent::Attack { name, target, with, strike, .. } if name == "Ada" => {
+            Some((with.clone(), target.clone(), strike.clone()))
+        }
+        _ => None,
+    };
+    events.iter().filter_map(blow).collect()
+}
+fn did(events: &[FightEvent], deed: &str) -> bool {
+    events.iter().any(|e| matches!(e, FightEvent::Did { what, .. } if what == deed))
+}
+fn states(s: &GameState) -> Vec<&'static str> {
+    view(s).team[0].states.clone()
+}
+fn choice(s: &GameState, with: &str) -> Choice {
+    let v = view(s);
+    v.attacks.iter().find(|a| a.with == with).unwrap_or_else(|| panic!("{with}: {v:?}")).clone()
+}
+/// Puts everybody where a test wants them, by way of the save file.
+fn place(s: &mut GameState, hero: (usize, usize), others: &[(&str, (usize, usize))]) {
+    let mut map = serde_json::to_value(s.map.as_ref().unwrap()).unwrap();
+    map["player"] = json!({"x": hero.0, "y": hero.1});
+    for p in map["people"].as_array_mut().unwrap() {
+        if let Some((_, at)) = others.iter().find(|o| p["name"] == o.0) {
+            (p["x"], p["y"]) = (at.0.into(), at.1.into());
+        }
+    }
+    s.map = Some(serde_json::from_value(map).unwrap());
+}
+/// Walks up to the foe, however many turns it takes.
+fn beside(s: &mut GameState, target: &str) {
+    for seed in 0..20 {
+        if view(s).foes[0].away == Some(1) && view(s).action {
+            return;
+        }
+        if act(s, FightAction::Approach { target: target.into() }, seed).is_err() || !view(s).action {
+            let _ = act(s, FightAction::End, seed);
+        }
+        (s.character.hp, s.character.life) = (s.character.max_hp, Life::Awake);
+    }
+    panic!("never got there");
+}
+
+#[tokio::test]
+async fn a_rogue_who_stands_still_can_aim() {
+    let young = at_level(Class::Rogue, 2, &[("Zombi", "zombie")]).await;
+    assert!(!others(&young).contains(&"aim"));
+    let mut s = at_level(Class::Rogue, 3, &[("Zombi", "zombie")]).await;
+    let before = choice(&s, "shortbow").targets[0].chance;
+    act(&mut s, FightAction::Aim, 1).unwrap();
+    assert_eq!(view(&s).moves, 0);
+    assert!(choice(&s, "shortbow").targets[0].chance > before);
+    let shot = blows(&hit(&mut s, "shortbow", "Zombi", 1));
+    assert_eq!(shot[0].2.rolls.len(), 2, "advantage");
+}
+
+#[tokio::test]
+async fn a_berserker_in_a_frenzy_hits_much_harder_once() {
+    let mut s = at_level(Class::Barbarian, 5, &[("Dev", "ogre")]).await;
+    beside(&mut s, "Dev");
+    if others(&s).contains(&"rage") {
+        act(&mut s, FightAction::Rage, 1).unwrap();
+    }
+    act(&mut s, FightAction::Reckless, 1).unwrap();
+    let dice: Vec<usize> = (0..60)
+        .flat_map(|seed| {
+            let mut t = s.clone();
+            let mut all = blows(&hit(&mut t, "greataxe", "Dev", seed));
+            if view(&t).attacks.iter().any(|a| a.with == "greataxe") {
+                all.extend(blows(&hit(&mut t, "greataxe", "Dev", seed + 100)));
+            }
+            let hits: Vec<_> = all.into_iter().filter(|b| b.2.hit).map(|b| b.2).collect();
+            let plain = |s: &zar_rules::Strike| if s.crit { 2 } else { 1 };
+            assert!(hits.iter().skip(1).all(|s| s.damage.len() == plain(s)));
+            hits.first().filter(|s| !s.crit).map(|s| s.damage.len())
+        })
+        .collect();
+    assert!(!dice.is_empty() && dice.iter().all(|&n| n == 3), "{dice:?}");
+}
+
+#[tokio::test]
+async fn a_hunter_goes_for_the_wounded() {
+    let mut s = at_level(Class::Ranger, 3, &[("Zombi", "zombie")]).await;
+    let dice = |s: &GameState| -> Vec<usize> {
+        let all = (0..40).flat_map(|seed| blows(&hit(&mut s.clone(), "longbow", "Zombi", seed)));
+        all.filter(|b| b.2.hit && !b.2.crit).map(|b| b.2.damage.len()).collect()
+    };
+    assert!(dice(&s).iter().all(|&n| n == 1));
+    s.fight.as_mut().unwrap().foes[0].hp -= 1;
+    assert!(dice(&s).iter().all(|&n| n == 2));
+}
+
+#[tokio::test]
+async fn an_open_hand_throws_foes_off_balance() {
+    let mut s = at_level(Class::Monk, 3, &[("Zombi", "zombie")]).await;
+    beside(&mut s, "Zombi");
+    let tries = (0..40).filter(|&seed| did(&hit(&mut s.clone(), "flurry", "Zombi", seed), "toppled"));
+    assert!(tries.count() > 5);
+}
+
+#[tokio::test]
+async fn a_devoted_paladin_blesses_the_blade() {
+    let mut s = at_level(Class::Paladin, 3, &[("Zırh", "animated_armor")]).await;
+    let before = choice(&s, "javelin").targets[0].chance;
+    act(&mut s, FightAction::SacredWeapon, 1).unwrap();
+    assert!(view(&s).action, "it is part of the attack");
+    assert_eq!(choice(&s, "javelin").targets[0].chance, before + 10, "+2 for Charisma");
+    assert!(states(&s).contains(&"blessed") && !others(&s).contains(&"sacred_weapon"));
+    assert_eq!(s.character.channels_left(), 1);
+}
+
+#[tokio::test]
+async fn a_fiend_rewards_every_fall() {
+    let mut s = at_level(Class::Warlock, 3, &[("Fare", "giant_rat"), ("Dev", "zombie")]).await;
+    s.fight.as_mut().unwrap().foes[0].hp = 1;
+    let done = (0..60).find_map(|seed| {
+        let mut t = s.clone();
+        let events = hit(&mut t, "eldritch_blast", "Fare", seed);
+        did(&events, "blessing").then_some((t, events))
+    });
+    let (_, events) = done.expect("a hit");
+    let at = |f: &dyn Fn(&FightEvent) -> bool| events.iter().position(f).unwrap();
+    let down = at(&|e| matches!(e, FightEvent::Down { name } if name == "Fare"));
+    assert!(down < at(&|e| matches!(e, FightEvent::Did { what, .. } if what == "blessing")));
+}
+
+#[tokio::test]
+async fn cutting_words_turn_a_hit_into_a_miss() {
+    let start = at_level(Class::Bard, 3, &[("Haydut", "bandit")]).await;
+    let (mut saved, mut spent) = (0, 0);
+    for seed in 0..200 {
+        let mut s = start.clone();
+        s.character.spent.inspiration = 0;
+        let events = act(&mut s, FightAction::End, seed).unwrap();
+        if did(&events, "cutting") {
+            spent += 1;
+            assert_eq!(s.character.spent.inspiration, 1);
+            let missed = |e: &FightEvent| matches!(e, FightEvent::Attack { target, strike, .. } if target == "Ada" && !strike.hit && strike.total == 0 && strike.damage.is_empty());
+            saved += u32::from(events.iter().any(missed));
+        }
+    }
+    assert!(spent > 0 && saved > 0 && saved <= spent, "{saved} of {spent}");
+}
+
+#[tokio::test]
+async fn the_land_burns_foes_and_heals_a_friend() {
+    let mut s = at_level(Class::Druid, 3, &[("A", "zombie"), ("B", "zombie")]).await;
+    place(&mut s, (2, 5), &[("A", (6, 5)), ("B", (7, 5))]);
+    s.character.hp = 5;
+    let events = hit(&mut s, "lands_aid", "A", 1);
+    let struck: Vec<_> = blows(&events).into_iter().map(|b| b.1).collect();
+    assert_eq!(struck, ["A", "B"]);
+    assert!(
+        events.iter().any(
+            |e| matches!(e, FightEvent::Healed { name, with, .. } if name == "Ada" && with == "lands_aid")
+        )
+    );
+    assert_eq!((s.character.channels_left(), s.character.spent.slots), (1, 0));
+}
+
+#[tokio::test]
+async fn fire_catches_all_who_stand_together_but_never_a_friend() {
+    let mut s = at_level(Class::Alchemist, 1, &[("A", "bandit"), ("B", "bandit")]).await;
+    place(&mut s, (2, 5), &[("A", (6, 5)), ("B", (7, 5))]);
+    let struck: Vec<_> = blows(&hit(&mut s.clone(), "fire_flask", "A", 1)).into_iter().map(|b| b.1).collect();
+    assert_eq!(struck, ["A", "B"]);
+    place(&mut s, (5, 5), &[]);
+    let targets = choice(&s, "fire_flask").targets;
+    assert_eq!(targets.iter().map(|t| t.name.as_str()).collect::<Vec<_>>(), ["B"], "A stands too close");
+}
+
+#[tokio::test]
+async fn a_witch_drinks_life_and_casts_the_evil_eye() {
+    let mut s = at_level(Class::Witch, 1, &[("Zombi", "zombie")]).await;
+    act(&mut s, FightAction::EvilEye { target: "Zombi".into() }, 1).unwrap();
+    let foe = view(&s).foes[0].clone();
+    assert!(foe.open && foe.shaken && !others(&s).contains(&"evil_eye"));
+    assert_eq!(s.character.eyes_left(), 2);
+    s.character.hp = 1;
+    let events = hit(&mut s, "life_drain", "Zombi", 1);
+    let dealt = blows(&events)[0].2.total;
+    let healed = events.iter().find_map(|e| match e {
+        FightEvent::Healed { name, with, total, .. } if name == "Ada" && with == "life_drain" => Some(*total),
+        _ => None,
+    });
+    assert_eq!(healed, Some(dealt.min(15) / 2));
+}
+
+#[tokio::test]
+async fn an_old_evil_eye_falls_on_two() {
+    for (level, eyed) in [(2, 1), (3, 2)] {
+        let mut s = at_level(Class::Witch, level, &[("A", "zombie"), ("B", "zombie")]).await;
+        place(&mut s, (2, 5), &[("A", (6, 5)), ("B", (8, 5))]);
+        act(&mut s, FightAction::EvilEye { target: "A".into() }, 1).unwrap();
+        assert_eq!(view(&s).foes.iter().filter(|f| f.shaken).count(), eyed);
+    }
+}
+
+#[tokio::test]
+async fn runes_light_the_blade_or_guard_the_skin() {
+    let mut s = at_level(Class::Runeblade, 1, &[("Zombi", "zombie")]).await;
+    beside(&mut s, "Zombi");
+    let mut lit = s.clone();
+    act(&mut lit, FightAction::RuneEdge, 1).unwrap();
+    assert!(states(&lit).contains(&"runed") && !others(&lit).contains(&"rune_edge"));
+    assert_eq!(choice(&lit, "longsword").dice, [(1, 10), (1, 4)]);
+    assert_eq!(lit.character.runes_left(), 1);
+    act(&mut s, FightAction::RuneWard, 1).unwrap();
+    assert!(view(&s).team[0].spare >= 3 && s.character.runes_left() == 1);
+}
+
+#[tokio::test]
+async fn an_echoing_rune_shakes_the_foe() {
+    let mut s = at_level(Class::Runeblade, 3, &[("Dev", "animated_armor")]).await;
+    beside(&mut s, "Dev");
+    if others(&s).contains(&"rune_edge") {
+        act(&mut s, FightAction::RuneEdge, 1).unwrap();
+    }
+    let shaken = (0..40).any(|seed| {
+        let mut t = s.clone();
+        // The turn goes on, because there is still a bonus action or a way to go.
+        let landed = blows(&hit(&mut t, "longsword", "Dev", seed)).iter().any(|b| b.2.hit);
+        landed && (view(&t).foes[0].shaken || view(&t).round > view(&s).round)
+    });
+    assert!(shaken);
+}
+
+#[tokio::test]
+async fn a_shieldbearer_braces_and_bashes() {
+    let mut s = at_level(Class::Shieldbearer, 1, &[("Zombi", "zombie")]).await;
+    beside(&mut s, "Zombi");
+    let bash = choice(&s, "shield_bash");
+    assert!(bash.off_hand);
+    let falls = (0..40).filter(|&seed| did(&hit(&mut s.clone(), "shield_bash", "Zombi", seed), "toppled"));
+    assert!(falls.count() > 5);
+    act(&mut s, FightAction::Brace, 1).unwrap();
+    assert_eq!(view(&s).team[0].spare, 5, "level, proficiency and Constitution");
+}
+
+/// The strongest fights a hero of level three may get into alone.
+#[tokio::test]
+async fn paths_keep_fights_fair() {
+    for class in Class::ALL {
+        for list in [&[("A", "ghoul")][..], &[("A", "wolf"), ("B", "wolf"), ("C", "wolf")][..]] {
+            let start = at_level(class, 3, list).await;
+            // A fight that has not begun.
+            let mut fresh = start.clone();
+            fresh.fight = None;
+            fresh.character.spent = Default::default();
+            let fresh = turn(&fresh, vec![yard(), foes(list)]).await.0.unwrap().state;
+            let (mut won, mut dead) = (0, 0);
+            for seed in 0..100 {
+                let mut s = fresh.clone();
+                won += u32::from(play_out(&mut s, seed) == Outcome::Won);
+                dead += u32::from(s.character.life == Life::Dead);
+            }
+            println!("{class:?} {list:?}: won {won}%, killed {dead}%");
+            assert!(dead < 10, "{class:?} {list:?} {won} {dead}");
+        }
     }
 }

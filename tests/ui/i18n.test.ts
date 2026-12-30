@@ -35,24 +35,26 @@ test('everything the game can hand out has a text and a place', () => {
 })
 
 test('every class and species is described', () => {
-  for (const c of CLASSES) for (const group of ['class', 'role', 'magic']) expect(tr).toHaveProperty([`${group}.${c}`])
+  for (const c of CLASSES) for (const group of ['class', 'role', 'magic', 'path', 'pathNote']) expect(tr).toHaveProperty([`${group}.${c}`])
   for (const s of SPECIES) for (const group of ['species', 'trait']) expect(tr).toHaveProperty([`${group}.${s}`])
 })
 
 test('everything in a fight has a name and a picture', () => {
   const magic = `vicious_mockery dissonant_whispers starry_wisp ice_knife sorcerous_burst chromatic_orb eldritch_blast
-    flurry breath fists fire_bolt magic_missile sacred_flame guiding_bolt`
+    flurry breath fists fire_bolt magic_missile sacred_flame guiding_bolt acid_flask fire_flask wither life_drain lands_aid
+    shield_bash`
   for (const a of magic.split(/\s+/)) {
     expect(tr).toHaveProperty([`with.${a}`])
     expect(items, a).toHaveProperty([`with:${a}`])
   }
   const acts = `second_wind rage reckless smite mark sorcery surge patient_defense rush dash dodge approach retreat flee end
-    healing_word lay_on_hands cure inspire`
+    healing_word lay_on_hands cure inspire evil_eye aim rune_edge rune_ward brace sacred_weapon`
   for (const a of acts.split(/\s+/)) for (const group of ['act', 'actNote']) expect(tr).toHaveProperty([`${group}.${a}`])
   const did = `dash dodge stand retreat surge inspire inspired mark hex rage reckless sorcery rush relentless dies soft_rage
-    soft_deflect soft_endurance soft_rush`
+    soft_deflect soft_endurance soft_spare soft_cover evil_eye aim rune_edge rune_ward brace sacred_weapon cutting toppled
+    blessing`
   for (const what of did.split(/\s+/)) expect(tr).toHaveProperty([`log.${what}`])
-  for (const s of 'raging reckless dodging prone inspired sorcery'.split(' ')) expect(tr).toHaveProperty([`state.${s}`])
+  for (const s of 'raging reckless dodging prone inspired sorcery aiming runed blessed'.split(' ')) expect(tr).toHaveProperty([`state.${s}`])
 })
 
 test('fills in values', () => {

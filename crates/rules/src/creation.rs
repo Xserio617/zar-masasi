@@ -21,6 +21,11 @@ pub enum Class {
     Ranger,
     Sorcerer,
     Warlock,
+    // Our own, not from the rules document.
+    Alchemist,
+    Runeblade,
+    Witch,
+    Shieldbearer,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -37,7 +42,7 @@ pub enum Species {
 }
 
 impl Class {
-    pub const ALL: [Self; 12] = [
+    pub const ALL: [Self; 16] = [
         Self::Fighter,
         Self::Rogue,
         Self::Wizard,
@@ -50,14 +55,18 @@ impl Class {
         Self::Ranger,
         Self::Sorcerer,
         Self::Warlock,
+        Self::Alchemist,
+        Self::Runeblade,
+        Self::Witch,
+        Self::Shieldbearer,
     ];
 
     pub(crate) fn hit_die(self) -> i32 {
         match self {
             Self::Barbarian => 12,
-            Self::Fighter | Self::Paladin | Self::Ranger => 10,
-            Self::Rogue | Self::Cleric | Self::Bard | Self::Druid | Self::Monk | Self::Warlock => 8,
+            Self::Fighter | Self::Paladin | Self::Ranger | Self::Runeblade | Self::Shieldbearer => 10,
             Self::Wizard | Self::Sorcerer => 6,
+            _ => 8,
         }
     }
 
@@ -73,12 +82,13 @@ impl Class {
     /// The abilities that grow first.
     pub(crate) fn main_abilities(self) -> [Ability; 2] {
         match self {
-            Self::Fighter | Self::Barbarian => [Ability::Str, Ability::Con],
+            Self::Fighter | Self::Barbarian | Self::Shieldbearer => [Ability::Str, Ability::Con],
             Self::Paladin => [Ability::Str, Ability::Cha],
             Self::Monk | Self::Ranger => [Ability::Dex, Ability::Wis],
             Self::Rogue => [Ability::Dex, Ability::Con],
-            Self::Wizard => [Ability::Int, Ability::Con],
-            Self::Cleric | Self::Druid => [Ability::Wis, Ability::Con],
+            Self::Runeblade => [Ability::Str, Ability::Int],
+            Self::Wizard | Self::Alchemist => [Ability::Int, Ability::Con],
+            Self::Cleric | Self::Druid | Self::Witch => [Ability::Wis, Ability::Con],
             Self::Bard | Self::Sorcerer | Self::Warlock => [Ability::Cha, Ability::Con],
         }
     }
@@ -89,7 +99,9 @@ impl Class {
             Self::Wizard | Self::Sorcerer => &["Light", "Mage Hand", "Prestidigitation"],
             Self::Bard => &["Dancing Lights"],
             Self::Druid => &["Druidcraft"],
-            Self::Warlock => &["Prestidigitation"],
+            Self::Warlock | Self::Witch => &["Prestidigitation"],
+            Self::Alchemist => &["Mending"],
+            Self::Runeblade => &["Light"],
             Self::Cleric => &["Light", "Guidance", "Thaumaturgy"],
             _ => &[],
         }
@@ -103,11 +115,14 @@ impl Class {
             Self::Cleric => [14, 10, 13, 8, 17, 13],
             Self::Barbarian => [17, 14, 14, 8, 12, 10],
             Self::Bard | Self::Warlock => [8, 14, 14, 12, 10, 17],
-            Self::Druid => [8, 14, 14, 12, 17, 10],
+            Self::Druid | Self::Witch => [8, 14, 14, 12, 17, 10],
             Self::Monk => [12, 17, 13, 10, 15, 8],
             Self::Paladin => [17, 10, 14, 8, 12, 14],
             Self::Ranger => [12, 17, 14, 8, 14, 10],
             Self::Sorcerer => [10, 14, 14, 8, 12, 17],
+            Self::Alchemist => [8, 14, 14, 17, 12, 10],
+            Self::Runeblade => [17, 12, 14, 14, 10, 8],
+            Self::Shieldbearer => [17, 12, 15, 8, 13, 10],
         };
         Abilities { str, dex, con, int, wis, cha }
     }
@@ -127,6 +142,10 @@ impl Class {
             Self::Ranger => vec![Nature, Perception, SleightOfHand, Stealth, Survival],
             Self::Sorcerer => vec![Arcana, Deception, History, Persuasion],
             Self::Warlock => vec![Arcana, Deception, History, Intimidation],
+            Self::Alchemist => vec![Arcana, Investigation, Medicine, Nature],
+            Self::Runeblade => vec![Arcana, Athletics, History, Perception],
+            Self::Witch => vec![Deception, Insight, Medicine, Nature],
+            Self::Shieldbearer => vec![Athletics, Insight, Intimidation, Perception],
         }
     }
 
@@ -223,13 +242,38 @@ impl Class {
                 ],
                 &[LeatherArmor, Sickle, Orb, ScholarsPack],
             ),
+            Self::Alchemist => (
+                &[(LeatherArmor, 1), (Dagger, 2), (HerbalismKit, 1), (ScholarsPack, 1), (Gold, 12)],
+                &[LeatherArmor, Dagger, HerbalismKit, ScholarsPack],
+            ),
+            Self::Runeblade => (
+                &[(ChainShirt, 1), (Longsword, 1), (Handaxe, 2), (Crystal, 1), (ExplorersPack, 1), (Gold, 6)],
+                &[ChainShirt, Longsword, Crystal, ExplorersPack],
+            ),
+            Self::Witch => (
+                &[
+                    (Robe, 1),
+                    (Quarterstaff, 1),
+                    (Sickle, 1),
+                    (Mistletoe, 1),
+                    (OccultBook, 1),
+                    (ExplorersPack, 1),
+                    (Gold, 10),
+                ],
+                &[Robe, Quarterstaff, Mistletoe, OccultBook, ExplorersPack],
+            ),
+            Self::Shieldbearer => (
+                &[(ChainMail, 1), (Shield, 1), (Mace, 1), (Javelin, 4), (DungeoneersPack, 1), (Gold, 5)],
+                &[ChainMail, Shield, Mace, DungeoneersPack],
+            ),
         }
     }
 
     /// The skill a human of this class knows besides.
     fn spare_skill(self) -> Skill {
         match self {
-            Self::Barbarian | Self::Monk => Skill::Perception,
+            Self::Barbarian | Self::Monk | Self::Witch => Skill::Perception,
+            Self::Shieldbearer => Skill::Survival,
             Self::Wizard | Self::Druid => Skill::Medicine,
             Self::Warlock => Skill::Investigation,
             Self::Cleric => Skill::History,
@@ -308,11 +352,18 @@ impl Character {
         c
     }
 
+    /// Whether they are of this class and have found their path, which each
+    /// class does at level 3.
+    pub fn on_path(&self, class: Class) -> bool {
+        self.class == class && self.level > 2
+    }
+
     /// The most hit points at this level.
     pub(crate) fn hit_points(&self) -> i32 {
         let (die, con) = (self.class.hit_die(), self.modifier(Ability::Con));
         let level = i32::from(self.level);
         let tough = if self.species == Species::Dwarf { level } else { 0 };
-        die + con + (level - 1) * (die / 2 + 1 + con).max(1) + tough
+        let dragon = if self.on_path(Class::Sorcerer) { level } else { 0 };
+        die + con + (level - 1) * (die / 2 + 1 + con).max(1) + tough + dragon
     }
 }

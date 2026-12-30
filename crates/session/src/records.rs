@@ -23,6 +23,10 @@ pub(crate) fn condition(c: &Character, lang: Lang) -> &'static str {
 
 pub(crate) fn character(c: &Character, lang: Lang) -> String {
     let m = |a| c.modifier(a);
+    let mut class = words::class(lang, c.class);
+    if c.on_path(c.class) {
+        class = format!("{class} ({})", words::path(lang, c.class));
+    }
     let skills: Vec<String> = c.skills.iter().map(|&s| words::skill(lang, s)).collect();
     say!(
         lang,
@@ -33,7 +37,7 @@ pub(crate) fn character(c: &Character, lang: Lang) -> String {
         c.name,
         c.level,
         words::species(lang, c.species),
-        words::class(lang, c.class),
+        class,
         c.hp,
         c.max_hp,
         c.ac,

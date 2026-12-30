@@ -218,8 +218,35 @@ pub(crate) fn class(lang: Lang, class: Class) -> String {
         Class::Ranger => "Korucu",
         Class::Sorcerer => "Sihirbaz",
         Class::Warlock => "Efsuncu",
+        Class::Alchemist => "Simyacı",
+        Class::Runeblade => "Rün Kılıcı",
+        Class::Witch => "Cadı",
+        Class::Shieldbearer => "Kalkancı",
     };
     say!(lang, "{word}", "{class:?}")
+}
+
+/// What everybody of a class becomes at level 3.
+pub(crate) fn path(lang: Lang, class: Class) -> &'static str {
+    let (tr, en) = match class {
+        Class::Fighter => ("Şampiyon", "Champion"),
+        Class::Rogue => ("Usta Hırsız", "Thief"),
+        Class::Wizard => ("Yıkım Büyücüsü", "Evoker"),
+        Class::Cleric => ("Yaşam Rahibi", "Life Domain"),
+        Class::Barbarian => ("Gözü Dönmüş", "Berserker"),
+        Class::Bard => ("İrfan Ozanı", "College of Lore"),
+        Class::Druid => ("Toprak Çemberi", "Circle of the Land"),
+        Class::Monk => ("Açık El", "Open Hand"),
+        Class::Paladin => ("Adanmışlık Yemini", "Oath of Devotion"),
+        Class::Ranger => ("Avcı", "Hunter"),
+        Class::Sorcerer => ("Ejder Kanı", "Draconic Sorcery"),
+        Class::Warlock => ("İblisle Anlaşma", "Fiend Patron"),
+        Class::Alchemist => ("Patlayıcı Ustası", "Blastmaker"),
+        Class::Runeblade => ("Yankılanan Rün", "Echoing Rune"),
+        Class::Witch => ("Çifte Nazar", "Double Eye"),
+        Class::Shieldbearer => ("Yaşayan Sur", "Living Rampart"),
+    };
+    lang.pick(tr, en)
 }
 
 pub(crate) fn fact(lang: Lang, kind: FactKind) -> String {
@@ -258,7 +285,9 @@ pub(crate) fn cantrips(lang: Lang, class: Class) -> &'static [&'static str] {
     let words: &[&str] = match class {
         Class::Bard => &["Dans Eden Işıklar"],
         Class::Druid => &["Druid İşi"],
-        Class::Warlock => &["El Çabukluğu Büyüsü"],
+        Class::Warlock | Class::Witch => &["El Çabukluğu Büyüsü"],
+        Class::Alchemist => &["Onarma"],
+        Class::Runeblade => &["Işık"],
         Class::Wizard | Class::Sorcerer => &["Işık", "Büyücü Eli", "El Çabukluğu Büyüsü"],
         Class::Cleric => &["Işık", "Yol Gösterme", "Mucize"],
         _ => &[],
@@ -302,6 +331,7 @@ mod tests {
         Species::ALL.iter().for_each(|&s| check(format!("species.{s:?}"), &species(Lang::Tr, s)));
         for c in Class::ALL {
             check(format!("class.{c:?}"), &class(Lang::Tr, c));
+            check(format!("path.{c:?}"), path(Lang::Tr, c));
             check(format!("magic.{c:?}"), &cantrips(Lang::Tr, c).join(", "));
         }
         for &m in Monster::ALL {

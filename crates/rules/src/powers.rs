@@ -25,6 +25,11 @@ pub struct Spent {
     pub endurance: u8,
     pub rush: u8,
     pub relentless: u8,
+    /// What a paladin and a druid call upon.
+    pub channel: u8,
+    pub rune: u8,
+    pub eye: u8,
+    pub brace: u8,
 }
 
 impl Character {
@@ -37,10 +42,10 @@ impl Character {
         use Class::*;
         let at = usize::from(self.level.clamp(1, 5)) - 1;
         let all = match self.class {
-            Fighter | Rogue | Barbarian | Monk => 0,
+            Fighter | Rogue | Barbarian | Monk | Runeblade | Shieldbearer => 0,
             Paladin | Ranger => [2, 2, 3, 3, 6][at],
             Warlock => [1, 2, 2, 2, 2][at],
-            Wizard | Cleric | Bard | Druid | Sorcerer => [2, 3, 6, 7, 9][at],
+            Wizard | Cleric | Bard | Druid | Sorcerer | Alchemist | Witch => [2, 3, 6, 7, 9][at],
         };
         self.times(true, all, self.spent.slots)
     }
@@ -78,6 +83,30 @@ impl Character {
 
     pub fn sorceries_left(&self) -> u8 {
         self.times(self.class == Class::Sorcerer, 2, self.spent.sorcery)
+    }
+
+    /// How often a paladin can bless a weapon and a druid call on the land.
+    pub fn channels_left(&self) -> u8 {
+        let able = self.on_path(Class::Paladin) || self.on_path(Class::Druid);
+        self.times(able, 2, self.spent.channel)
+    }
+
+    pub fn runes_left(&self) -> u8 {
+        self.times(self.class == Class::Runeblade, 2 + i32::from(self.level > 4), self.spent.rune)
+    }
+
+    /// Evil eyes of a witch.
+    pub fn eyes_left(&self) -> u8 {
+        self.times(self.class == Class::Witch, self.modifier(Ability::Wis).max(1), self.spent.eye)
+    }
+
+    pub fn braces_left(&self) -> u8 {
+        self.times(self.class == Class::Shieldbearer, self.proficiency(), self.spent.brace)
+    }
+
+    /// Whether they can take a moment to aim.
+    pub fn aims(&self) -> bool {
+        self.on_path(Class::Rogue)
     }
 
     /// Marks without a slot.
@@ -126,7 +155,7 @@ impl Character {
 
     pub fn cures(&self) -> bool {
         use Class::*;
-        matches!(self.class, Cleric | Bard | Druid | Paladin | Ranger) && self.slots_left() > 0
+        matches!(self.class, Cleric | Bard | Druid | Paladin | Ranger | Alchemist) && self.slots_left() > 0
     }
 
     pub fn has_healing_word(&self) -> bool {
@@ -162,7 +191,8 @@ fn heals(c: &mut Character, able: bool, sides: u32, d: &mut Dice) -> Result<(Vec
         return Err(RuleError::NothingLeft);
     }
     let rolls = pool(d, (2, sides), false);
-    let total = (rolls.iter().sum::<u32>() as i32 + c.casting()).max(1);
+    let life = if c.on_path(Class::Cleric) { 3 } else { 0 };
+    let total = (rolls.iter().sum::<u32>() as i32 + c.casting() + life).max(1);
     c.spent.slots += 1;
     Ok((rolls, total))
 }
@@ -205,7 +235,8 @@ pub fn rest(c: &mut Character, long: bool, d: &mut Dice) -> Result<i32, RuleErro
     let s = &mut c.spent;
     s.second_wind = s.second_wind.saturating_sub(1);
     s.rage = s.rage.saturating_sub(1);
-    (s.surge, s.focus, s.rush) = (0, 0, 0);
+    s.channel = s.channel.saturating_sub(1);
+    (s.surge, s.focus, s.rush, s.rune, s.brace) = (0, 0, 0, 0, 0);
     if c.class == Class::Warlock {
         s.slots = 0;
     }

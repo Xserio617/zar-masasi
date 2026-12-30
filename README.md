@@ -12,6 +12,8 @@ sağlayıcına ödersin.
 
 - Türkçe ve İngilizce oyun
 - DM'in karo karo çizdiği, üstünde yürüyebildiğin harita
+- 16 sınıf ve 9 ırk. On iki sınıf SRD'den, Simyacı, Rün Kılıcı, Cadı ve Kalkancı bizden. Her sınıf 3. seviyede bir uzmanlık kazanır
+- Sıra tabanlı dövüş ekranı ve yanında dövüşen, kendi hikâyesi olan en çok dört yoldaş
 - Yetenek zarları, avantaj ve dezavantaj, hasar, ölüm kurtarması
 - Kişiler, öğrendiğin sırlar ve oyunla değişen çanta
 - Sözleri, ipuçlarını ve eski bölümleri tutan, düzeltebildiğin bir günlük
@@ -20,9 +22,9 @@ sağlayıcına ödersin.
 
 ## Bilinen sınırlar
 
-Bu ilk sürüm. Savaş ekranı ve karakter yaratma henüz yok:
+Bu ilk sürüm:
 
-- Hazır bir insan savaşçıyla oynarsın. Çantadaki eşyayı takıp çıkarma henüz yok.
+- Uzmanlıklar sadeleştirilmiştir ve her sınıfta bir tane vardır. Seçim yapılmaz.
 - 30 turda bir model sıfırdan başlar ve geçmişi kayıtlardan okur. Kayda geçmemiş ufak ayrıntılar unutulabilir.
 - Model metinde ufak bir şey uydurabilir. Bu, zarı, canı ve çantayı değiştirmez.
 - Model araç kullanabilmelidir. Ayarlardaki "Bağlantıyı dene" bunu denetler.
@@ -57,8 +59,10 @@ A free and open source desktop role-playing game with an AI as the DM. 5E compat
 app rolls the dice and keeps hit points, the bag and the records. You need an API key from DeepSeek, Anthropic or any
 OpenAI compatible service, and you pay that provider for what you use.
 
-This is a first version, tested on Windows only: you play a ready-made human fighter, and there is no combat screen
-or character creation yet. Every 30 turns the model starts fresh and reads the past from the records. Your key stays in the Windows credential store. What you write goes to the
+Pick one of 16 classes and 9 species. Twelve classes come from the SRD. The Alchemist, Runeblade, Witch and Shieldbearer
+are our own. Each class gains one path at level 3. Fights are turn based, and up to four companions fight beside you.
+
+This is a first version, tested on Windows only. Every 30 turns the model starts fresh and reads the past from the records. Your key stays in the Windows credential store. What you write goes to the
 provider you choose and nowhere else.
 
 The code is under the [MIT licence](LICENSE). The rules come from the SRD 5.2.1, see [ATTRIBUTION.md](ATTRIBUTION.md).

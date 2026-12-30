@@ -273,7 +273,7 @@
   {#if rolling}<RollDialog {lang} event={rolling.event} ondone={rolling.done} />{/if}
   <div class="table" inert={!!rolling}>
     <main>
-      {#if deed}<Feat {lang} {deed} ondone={() => (deed = undefined)} />{/if}
+      {#if deed}<Feat {lang} {deed} hero={view.character.class} ondone={() => (deed = undefined)} />{/if}
       {#if !over}<nav><button onclick={onhome}>{t(lang, 'table.home')}</button></nav>{/if}
       {#if fighting && fight}
         <Fight

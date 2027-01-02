@@ -63,6 +63,9 @@ OpenAI compatible service, and you pay that provider for what you use.
 Pick one of 16 classes and 9 species. Twelve classes come from the SRD. The Alchemist, Runeblade, Witch and Shieldbearer
 are our own. Each class gains one path at level 3. Fights are turn based, and up to four companions fight beside you.
 
+You can play in English or Turkish. The DM draws the map tile by tile and you walk on it. A journal keeps what was said,
+the clues and the past chapters, and you can correct it. Close the app and the adventure goes on from where you left.
+
 This is a first version, tested on Windows only. Every 30 turns the model starts fresh and reads the past from the records. Your key stays in the Windows credential store. What you write goes to the
 provider you choose and nowhere else. When it starts, the app asks GitHub whether there is a newer version. That request
 carries nothing about your game, GitHub only sees your IP address.
